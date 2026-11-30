@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: daytrade-public-pages
+  cancel-in-progress: false
+
 jobs:
   quotes:
     runs-on: ubuntu-latest
