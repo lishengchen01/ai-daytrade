@@ -9,12 +9,13 @@ on:
       - "notifier-v1061.js"
       - "manifest.webmanifest"
       - ".github/workflows/deploy-ui.yml"
+      - "public_release_guard.py"
 
 permissions:
   contents: read
 
 concurrency:
-  group: pwa-interface-deploy
+  group: daytrade-public-pages
   cancel-in-progress: false
 
 jobs:
@@ -22,7 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Assemble existing static PWA without refreshing or publishing private quotes
+      - name: Validate public quote parser and release guard (offline)
+        run: |
+          python -m unittest discover -s tests -p 'test_public_quotes.py' -v
+          python public_release_guard.py selftest
+      - name: Fetch official public daily quotes and reject stale or regressive releases
+        run: |
+          python fetch_quotes.py
+          python public_release_guard.py ui
+      - name: Assemble PWA with validated public daily quotes
         run: |
           mkdir -p site
           cp index.html extra.js dashboard.js monitor.js intraday-v106.js notifier-v1061.js push-v1071.js intraday.json manifest.webmanifest sw.js icon-*.png sample.json quotes.json site/
