@@ -10,6 +10,7 @@ on:
       - "manifest.webmanifest"
       - ".github/workflows/deploy-ui.yml"
       - "public_release_guard.py"
+      - "fetch_quotes.py"
 
 permissions:
   contents: read
