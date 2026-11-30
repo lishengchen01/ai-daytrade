@@ -10,6 +10,9 @@ import urllib.parse
 import time
 import os
 import tempfile
+import csv
+import io
+import math
 from pathlib import Path
 
 SOURCES = [
@@ -79,6 +82,99 @@ def validate_release(rows, sources, *, today=None):
     return date.isoformat()
 
 
+# Government open data dataset 11549, official distribution URL:
+# https://data.gov.tw/dataset/11549 (Open Government Data License v1.0).
+# Do not scrape unrelated TWSE website tables or relabel old dates.
+TWSE_OPEN_CSV = "https://www.twse.com.tw/exchangeReport/STOCK_DAY_ALL?response=open_data"
+
+
+def market_date(rows, market):
+    dates = {row["date"] for row in rows if row["market"] == market}
+    if len(dates) != 1:
+        raise ValueError("公開來源同市場交易日不一致或缺失")
+    return dates.pop()
+
+
+def csv_listed_rows(raw, expected_date, primary_count):
+    """Only documented open-data CSV headers; reject partial or wrong-day feeds."""
+    if not isinstance(raw, str) or not raw.strip():
+        raise ValueError("上市備援CSV空白")
+    reader = csv.DictReader(io.StringIO(raw.lstrip("\ufeff"), newline=""))
+    required = {"日期", "證券代號", "證券名稱", "收盤價", "漲跌價差", "成交股數"}
+    fields = reader.fieldnames or []
+    if len(fields) != len(set(fields)) or not required.issubset(fields):
+        raise ValueError("上市備援CSV欄位不符")
+    result, symbols, dated = [], set(), set()
+    for row in reader:
+        if not any(row.values()):
+            continue
+        if None in row or any(row.get(k) is None for k in required):
+            raise ValueError("上市備援CSV列格式不符")
+        symbol = row["證券代號"].strip()
+        if len(symbol) != 4 or not symbol.isdigit():
+            continue
+        # Validate source date before excluding stocks with no valid closing price.
+        day = parse_date(row["日期"].strip())
+        dated.add(day)
+        if symbol in symbols:
+            raise ValueError("上市備援CSV代號重複")
+        symbols.add(symbol)
+        try:
+            item = parse({"Code": symbol, "Name": row["證券名稱"].strip(),
+                          "ClosingPrice": row["收盤價"].strip(),
+                          "Change": row["漲跌價差"].strip(),
+                          "TradeVolume": row["成交股數"].strip(),
+                          "Date": day}, "上市")
+        except (ValueError, KeyError, TypeError):
+            # The existing primary parser also excludes unparseable rows.
+            continue
+        if item and item["name"] and all(math.isfinite(item[k])
+                for k in ("close", "change", "volume")):
+            result.append(item)
+    if dated != {expected_date}:
+        raise ValueError("上市備援CSV交易日不符")
+    # Coverage is relative to the already valid primary market (not a hardcoded
+    # universe); legitimate market changes may fail closed and require review.
+    if primary_count < 1 or len(result) * 10 < primary_count * 9:
+        raise ValueError("上市備援CSV筆數不足")
+    return result
+
+
+def fetch_listed_backup(expected_date, primary_count):
+    url = TWSE_OPEN_CSV + "&_daytrade_ts=" + str(time.time_ns())
+    request = urllib.request.Request(url, headers={
+        "User-Agent": "Daytrade research dashboard",
+        "Cache-Control": "no-cache", "Pragma": "no-cache"})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        raw = response.read(8_000_001)
+    if len(raw) > 8_000_000:
+        raise ValueError("上市備援CSV超過大小限制")
+    return csv_listed_rows(raw.decode("utf-8-sig"), expected_date, primary_count)
+
+
+def recover_listed_date(rows, status):
+    """Replace a stale listed market only when both primary markets are valid."""
+    if len(status) != 2 or any(s.get("ok") is not True for s in status):
+        return rows, status
+    listed_day, otc_day = market_date(rows, "上市"), market_date(rows, "上櫃")
+    if listed_day >= otc_day:
+        return rows, status
+    # The OTC day must itself be plausible. No fallback for a future day.
+    age = (datetime.datetime.now(TW).date() - datetime.date.fromisoformat(otc_day)).days
+    if not 0 <= age <= MAX_AGE_DAYS:
+        raise ValueError("上櫃日期超前或過舊，不啟用備援")
+    listed = [r for r in rows if r["market"] == "上市"]
+    print("PUBLIC BACKUP CHECK", "上市", "expected", otc_day,
+          "primary", listed_day, flush=True)
+    backup = fetch_listed_backup(otc_day, len(listed))
+    print("PUBLIC BACKUP SOURCE", "上市", "rows", len(backup),
+          "dates", sorted({r["date"] for r in backup}), flush=True)
+    replaced = backup + [r for r in rows if r["market"] == "上櫃"]
+    sources = [dict(s, url=TWSE_OPEN_CSV, count=len(backup))
+               if s["market"] == "上市" else s for s in status]
+    return replaced, sources
+
+
 def collect_once():
     """Fresh request to each official public source; log dates without rows."""
     rows, status = [], []
@@ -114,6 +210,7 @@ def collect_once():
         except Exception as exc:
             status.append(dict(market=market, ok=False, count=0, url=url))
             print("PUBLIC SOURCE ERROR", market, type(exc).__name__, flush=True)
+    rows, status = recover_listed_date(rows, status)
     latest = validate_release(rows, status)
     return latest, {
         "fetched": datetime.datetime.now(datetime.timezone.utc).isoformat(),
