@@ -1,0 +1,18 @@
+name: System health read-only interface checks
+on:
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'tests/test_system_health.cjs'
+      - '.github/workflows/system-health-ci.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/test_system_health.cjs
