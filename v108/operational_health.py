@@ -43,7 +43,7 @@ def snapshot(root=ROOT, now=None):
     checked, age = timestamp(scan.get("checked_at"), now)
     ct, ca = timestamp(collector.get("checked_at"), now)
     state = scan.get("status")
-    valid = scan.get("version") == "V1.08.2-shadow" and state in SCANNER_STATES
+    valid = scan.get("version") == "V1.08.2-shadow" and isinstance(state, str) and state in SCANNER_STATES
     recent = valid and age is not None and age <= MAX_AGE
     cvalid = collector.get("collector_version") == "1.09.1"
     ok, errors, limited, requests = (count(scan.get(k)) for k in
