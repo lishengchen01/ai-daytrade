@@ -25,9 +25,24 @@ class FugleClient:
             raise MarketDataError("FUGLE_API_KEY 未設定；不會執行真實行情請求")
         self._request_times = deque()
         self.requests_made = 0
+        self.health_success = 0
+        self.health_error = 0
+        self.health_rate_limited = 0
         self.transport = transport or self._http
 
     def _http(self, path):
+        try:
+            result = self._http_request(path)
+        except Exception as exc:
+            self.health_error += 1
+            if (isinstance(exc, MarketDataError) and
+                    ('429' in str(exc) or '安全預算' in str(exc))):
+                self.health_rate_limited += 1
+            raise
+        self.health_success += 1
+        return result
+
+    def _http_request(self, path):
         # Fail closed, never sleep or burst past the per-process safety budget.
         # Each independent client has its own counter; only run one local
         # API scan process with this key to respect the account-wide quota.
