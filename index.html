@@ -14,7 +14,13 @@
 <div class="guide-row"><span>私人服務 HTTPS</span><span id="health-private">尚未檢查</span></div>
 <div class="guide-row"><span>iPhone 通知權限</span><span id="health-notify">尚未檢查</span></div>
 <div class="guide-row"><span>本機推播訂閱</span><span id="health-sub">尚未檢查</span></div>
-<div class="guide-row"><span>Windows 掃描／Fugle</span><span>尚未接入私人營運狀態</span></div>
+<div class="guide-row"><span>Windows 掃描器</span><span id="health-scanner">尚未接入私人營運狀態</span></div>
+<div class="guide-row"><span>掃描器最後回報</span><span id="health-scanner-at">—</span></div>
+<div class="guide-row"><span>研究收集器</span><span id="health-collector">—</span></div>
+<div class="guide-row"><span>收集器最後回報</span><span id="health-collector-at">—</span></div>
+<div class="guide-row"><span>Fugle API</span><span id="health-fugle">尚未接入私人營運狀態</span></div>
+<div class="guide-row"><span>成功／失敗／限流</span><span id="health-fugle-count">—</span></div>
+<details><summary>私人營運健康驗證</summary><label for="health-owner-token">獨立健康查詢密碼（非推播配對碼）</label><input id="health-owner-token" type="password" autocomplete="off" placeholder="Windows 本機產生的健康查詢密碼"><small>只在本次檢查使用，不保存、不提供股票行情。需先在 Windows 啟用獨立唯讀權限。</small></details>
 <div class="guide-row"><span>最後檢查時間</span><span id="health-checked">—</span></div>
 <small id="health-note" role="status" aria-live="polite">展開後讀取公開行情；按重新檢查可測試已設定的私人服務。私人服務在線及本機訂閱存在，不等於掃描器正常或推播已送達。</small></details>
 <details class="notification-settings"><summary>系統通知與推播設定</summary><section id="notify1061"><h2>📲 iPhone 手機通知（V1.06.1）</h2><small>先測試 iPhone 系統通知：需從主畫面「智慧當沖」開啟並由本人允許。此區僅測試本機通知；私人遠端推播請在下方檢查。</small><button id="notify1061allow" type="button">允許通知</button><button id="notify1061test" type="button">發送本機測試通知</button><button id="notify1061check" type="button">重新檢查通知狀態</button><pre id="notify1061status" aria-live="polite">檢查通知權限中…</pre><small>測試通知不使用 Fugle 金鑰、不傳送行情或私人資料。無效／模擬資料不會觸發正式交易訊號。</small></section><section id="push1071"><h2>🔔 V1.07.1 私人自動訊號推播</h2><small>使用 V1.07 Fugle 真實行情策略引擎。須先部署「自己的私人 HTTPS 推播伺服器」及完成交易資格與行情授權；未串接時不會收到自動訊號。不能把 Fugle API Key 貼進此頁。</small><label>私人推播伺服器網址<input id="push1071url" type="url" inputmode="url" placeholder="https://notify.example.com/" autocomplete="url"></label><label>私人推播配對碼（非 Fugle Key）<input id="push1071pair" type="password" autocomplete="off" placeholder="私人伺服器配對碼，至少32字元"></label><label class="push-save-choice"><input id="push1073remember" type="checkbox">記住這台 iPhone 的私人推播配對碼</label><small id="push1073persistStatus" class="push-storage-note" aria-live="polite">本機保存狀態：檢查中…</small><small class="push-storage-note">只在訂閱或遠端測試成功後儲存在這台裝置的網站資料中（非 iPhone 鑰匙圈）。僅建議私人手機使用；清除網站資料或刪除 APP 後可能需要重新輸入。</small><button id="push1073forget" class="push-forget" type="button">忘記這台裝置的配對碼</button><button id="push1071subscribe" type="button">訂閱私人遠端通知</button><button id="push1071test" type="button">發送遠端測試推播</button><button id="push1071unsubscribe" type="button">取消私人推播訂閱</button><pre id="push1071status" aria-live="polite">尚未連接私人推播伺服器。</pre><small>與前面的「發送本機測試通知」不同：遠端測試必須真的連到你的私人服務。真實多空候選不等於下單建議；無效或模擬資料不能觸發。</small></section></details><script src="notifier-v1061.js"></script><script src="push-v1071.js"></script><script id="health-readonly-script">
@@ -99,12 +105,47 @@ async function phoneCheck(){
   put("health-sub",sub?"存在（未驗證送達）":"未訂閱");
  }catch(_){put("health-sub","無法確認");}
 }
+async function operationalCheck(){
+ const ids=["health-scanner","health-scanner-at","health-collector","health-collector-at","health-fugle","health-fugle-count"];
+ const reset=msg=>{ids.forEach(id=>put(id,"—"));put("health-scanner",msg);put("health-fugle","未驗證");};
+ reset("未驗證");
+ const field=el("health-owner-token"),token=field.value.trim();field.value="";
+ if(!token){reset("請先輸入獨立健康查詢密碼");return;}
+ try{
+  if(!/^[0-9a-f]{64}$/.test(token))throw Error("token");
+  const url=new URL(el("push1071url").value.trim());
+  if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash||url.pathname!=="/"||url.hostname===location.hostname)throw Error("url");
+  const reg=await navigator.serviceWorker.getRegistration("./");
+  const sub=reg&&await reg.pushManager.getSubscription();
+  if(!sub||!sub.endpoint)throw Error("device");
+  const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(sub.endpoint));
+  const fp=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,"0")).join("");
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),10000);
+  let data;
+  try{
+   const res=await fetch(url.origin+"/api/v1/operational-health",{method:"GET",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{"Accept":"application/json","Authorization":"Bearer "+token,"X-Health-Device":fp},signal:ctrl.signal});
+   if(!res.ok)throw Error("http");
+   data=await res.json();
+  }finally{clearTimeout(timer);}
+  const at=Date.parse(data.checked_at),now=Date.now();
+  if(data.schema!=="daytrade-operational-health-v1"||!Number.isFinite(at)||at>now+30000||now-at>60000||!data.scanner||!data.collector||!data.fugle)throw Error("schema");
+  const states={completed:"有近期掃描回報（非交易核准）",outside_session:"非掃描時段",outside_market:"非掃描時段",blocked_or_error:"阻擋或異常",data_blocked:"資料阻擋",no_candidates:"回報無候選",api_error:"API 異常",push_blocked:"推播阻擋",stale:"回報過期",unknown:"未確認"};
+  const apis={unverified:"尚無可驗證 API 紀錄",not_checked_outside_session:"非掃描時段，未檢查",error:"請求失敗",rate_limited:"限流",partial_error:"部分請求失敗",http_success_only:"HTTP 回應成功（非行情完整驗證）",not_attempted:"本輪未請求"};
+  const stamp=x=>typeof x==="string"&&Number.isFinite(Date.parse(x))?tw(Date.parse(x)):"—";
+  put("health-scanner",Object.hasOwn(states,data.scanner.state)?states[data.scanner.state]:"未確認");
+  put("health-scanner-at",stamp(data.scanner.checked_at));
+  put("health-collector",data.collector.state==="recent"?"近期有回報":data.collector.state==="stale"?"回報過期":"未確認");
+  put("health-collector-at",stamp(data.collector.checked_at));
+  put("health-fugle",Object.hasOwn(apis,data.fugle.state)?apis[data.fugle.state]:"未驗證");
+  put("health-fugle-count",["http_success","http_error","rate_limited"].map(k=>Number.isSafeInteger(data.fugle[k])&&data.fugle[k]>=0?String(data.fugle[k]):"—").join("／"));
+ }catch(_){reset("私人營運驗證失敗或尚未安裝");}
+}
 let running=false;
 async function refresh(includePrivate){
  if(running)return;running=true;
  el("health-refresh").disabled=true;put("health-checked","檢查中");
  if(!includePrivate)put("health-private","按重新檢查測試");
- try{await Promise.all([publicCheck(),phoneCheck(),...(includePrivate?[privateCheck()]:[])]);}
+ try{await Promise.all([publicCheck(),phoneCheck(),...(includePrivate?[privateCheck(),operationalCheck()]:[])]);}
  finally{put("health-checked",tw(Date.now()));el("health-refresh").disabled=false;running=false;}
 }
 el("health-refresh").addEventListener("click",()=>refresh(true));
