@@ -6,6 +6,11 @@ incoherent market dates as a "successful" public data update.
 import datetime
 import json
 import urllib.request
+import urllib.parse
+import time
+import os
+import tempfile
+from pathlib import Path
 
 SOURCES = [
     ("上市", "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"),
@@ -74,12 +79,19 @@ def validate_release(rows, sources, *, today=None):
     return date.isoformat()
 
 
-def main():
+def collect_once():
+    """Fresh request to each official public source; log dates without rows."""
     rows, status = [], []
     for market, url in SOURCES:
         try:
-            request = urllib.request.Request(
-                url, headers={"User-Agent": "Daytrade research dashboard"})
+            parts = urllib.parse.urlsplit(url)
+            query = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+            query.append(("_daytrade_ts", str(time.time_ns())))
+            fresh_url = urllib.parse.urlunsplit(parts._replace(
+                query=urllib.parse.urlencode(query)))
+            request = urllib.request.Request(fresh_url, headers={
+                "User-Agent": "Daytrade research dashboard",
+                "Cache-Control": "no-cache", "Pragma": "no-cache"})
             with urllib.request.urlopen(request, timeout=30) as response:
                 data = json.load(response)
             if not isinstance(data, list):
@@ -97,23 +109,58 @@ def main():
             rows += valid
             status.append(dict(market=market, ok=True,
                                count=len(valid), url=url))
-        except Exception:
-            # Errors do not include private information. No market payloads
-            # are persisted, and a failed source must fail the whole run.
+            print("PUBLIC SOURCE", market, "rows", len(valid),
+                  "dates", sorted({item["date"] for item in valid}), flush=True)
+        except Exception as exc:
             status.append(dict(market=market, ok=False, count=0, url=url))
-
+            print("PUBLIC SOURCE ERROR", market, type(exc).__name__, flush=True)
     latest = validate_release(rows, status)
-    payload = {
+    return latest, {
         "fetched": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-        "sources": status,
-        "rows": rows,
+        "sources": status, "rows": rows,
     }
-    with open("quotes.json", "w", encoding="utf-8") as out:
-        json.dump(payload, out, ensure_ascii=False)
-    print("VALIDATED PUBLIC QUOTES", latest,
-          "rows", len(rows),
-          "sources", [(s["market"], s["count"]) for s in status])
+
+
+def write_atomic(payload, path=Path("quotes.json")):
+    path = Path(path)
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8",
+                dir=path.parent, prefix=".quotes-", suffix=".tmp",
+                delete=False) as out:
+            tmp = Path(out.name)
+            json.dump(payload, out, ensure_ascii=False, allow_nan=False)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(tmp, path)
+    finally:
+        if tmp is not None and tmp.exists():
+            tmp.unlink()
+
+
+def main(*, attempts=1, delays=(60, 180), sleeper=time.sleep):
+    """Retry only public retrieval/validation; never write a rejected payload."""
+    if not isinstance(attempts, int) or not 1 <= attempts <= 3:
+        raise ValueError("attempts must be 1–3")
+    if len(delays) < attempts - 1 or any(
+            not isinstance(d, (int, float)) or not 0 <= d <= 180
+            for d in delays[:attempts - 1]):
+        raise ValueError("invalid retry delays")
+    for attempt in range(attempts):
+        print("PUBLIC QUOTES ATTEMPT", attempt + 1, "/", attempts, flush=True)
+        try:
+            latest, payload = collect_once()
+        except (ValueError, OSError) as exc:
+            print("PUBLIC QUOTES REJECTED", str(exc), flush=True)
+            if attempt + 1 == attempts:
+                raise
+            sleeper(delays[attempt])
+            continue
+        write_atomic(payload)
+        print("VALIDATED PUBLIC QUOTES", latest, "rows", len(payload["rows"]),
+              "sources", [(s["market"], s["count"]) for s in payload["sources"]])
+        return latest
 
 
 if __name__ == "__main__":
-    main()
+    main(attempts=3)
