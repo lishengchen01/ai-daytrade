@@ -11,6 +11,7 @@ on:
       - ".github/workflows/deploy-ui.yml"
       - "public_release_guard.py"
       - "fetch_quotes.py"
+      - "stamp_public_home.py"
 
 permissions:
   contents: read
@@ -28,6 +29,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_public_quotes.py' -v
           python public_release_guard.py selftest
+          python stamp_public_home.py selftest
       - name: Fetch official public daily quotes and reject stale or regressive releases
         run: |
           python fetch_quotes.py
@@ -36,6 +38,7 @@ jobs:
         run: |
           mkdir -p site
           cp index.html extra.js dashboard.js monitor.js intraday-v106.js notifier-v1061.js push-v1071.js intraday.json manifest.webmanifest sw.js icon-*.png sample.json quotes.json site/
+          python stamp_public_home.py site
           grep -q 'id="push1073persistStatus"' site/index.html
           grep -q 'daytrade-v10731' site/sw.js
       - uses: actions/upload-pages-artifact@v3

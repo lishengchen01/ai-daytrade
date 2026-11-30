@@ -25,6 +25,7 @@ jobs:
       - run: |
           mkdir -p site
           cp index.html extra.js dashboard.js monitor.js intraday-v106.js notifier-v1061.js push-v1071.js intraday.json manifest.webmanifest sw.js icon-*.png sample.json quotes.json site/
+          python stamp_public_home.py site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
