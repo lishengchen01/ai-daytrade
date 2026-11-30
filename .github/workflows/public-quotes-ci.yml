@@ -20,3 +20,23 @@ jobs:
         run: python -m py_compile fetch_quotes.py tests/test_public_quotes.py
       - name: Offline validation regressions (no Fugle API calls)
         run: python -m unittest discover -s tests -p 'test_public_quotes.py' -v
+
+  incident-live-validation:
+    if: github.event_name == 'pull_request' && github.head_ref == 'candidate/p0-authorized-csv-20261130'
+    needs: public-quote-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify November 30 public data without publishing
+        run: |
+          python - <<'PY'
+          import fetch_quotes as fq
+          date, payload = fq.collect_once()
+          if date != '2026-11-30':
+              raise ValueError('Incident verification requires actual 2026-11-30 data')
+          print('INCIDENT DATE VERIFIED', date, 'counts',
+                [(s['market'], s['count']) for s in payload['sources']])
+          PY
