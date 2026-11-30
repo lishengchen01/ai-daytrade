@@ -34,7 +34,19 @@ jobs:
           const notify=fs.readFileSync('notifier-v1061.js','utf8');
           const manifest=JSON.parse(fs.readFileSync('manifest.webmanifest','utf8'));
           for (const x of ['notify1061allow','notify1061test','notify1061check','notify1061status']) assert(html.includes(x));
-          for (const x of ['extra.js','dashboard.js','monitor.js','intraday-v106.js']) assert(html.includes(x),x);
+          // Manual tools remain in the repository and build/cache for compatibility,
+          // but must not execute from the new user-facing trading homepage.
+          for (const x of ['extra.js','dashboard.js','monitor.js','intraday-v106.js']) {
+            assert(fs.existsSync(x),x+' must remain available for rollback');
+            assert(!html.includes('<script src="'+x+'"'),x+' must not run on trading homepage');
+            assert(sw.includes("'./"+x+"'"),x+' cache dependency retained');
+            assert(deploy.includes(x),x+' build dependency retained');
+          }
+          const scripts=[...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>m[1]);
+          assert.deepStrictEqual(scripts,['notifier-v1061.js','push-v1071.js']);
+          assert(/<button id="trade-scan"[^>]*disabled>/.test(html),'unconnected scan must be disabled');
+          assert(!html.includes('plan-preview-content'),'no synthetic trading plan on homepage');
+          assert(html.includes('無法從本頁取得即時選股結果'),'explicit unavailable state');
           assert(html.includes('<script src="notifier-v1061.js"></script>'));
           assert(sw.includes("'./notifier-v1061.js'") && /const C=\x27daytrade-v[0-9]+\x27/.test(sw));
           assert(sw.includes("addEventListener('push'") && sw.includes("addEventListener('notificationclick'"));
