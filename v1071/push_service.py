@@ -107,7 +107,7 @@ def create_app():
         from v108.operational_health import ROOT, authorized, snapshot
         from v108.local_dispatch import owner_device_matches
         header = request.headers.get("Authorization", "")
-        if not header.startswith("Bearer ") or not authorized(
+        if _auth() or not header.startswith("Bearer ") or not authorized(
                 ROOT, header[7:], request.headers.get("X-Health-Device", ""),
                 owner_device_matches):
             return jsonify(error="not_authorized"), 401
