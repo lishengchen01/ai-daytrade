@@ -74,5 +74,70 @@ class PublicQuotesSafetyTests(unittest.TestCase):
                 os.chdir(here)
 
 
+    def test_retry_recovers_without_intermediate_write(self):
+        payload = {"rows": self.rows, "sources": self.status}
+        sleeps = []
+        with patch.object(fq, "collect_once", side_effect=[
+                ValueError("market dates mismatch"), ("2026-11-26", payload)]) as collect:
+            with patch.object(fq, "write_atomic") as write:
+                self.assertEqual(fq.main(attempts=3, sleeper=sleeps.append), "2026-11-26")
+                self.assertEqual(collect.call_count, 2)
+                self.assertEqual(sleeps, [60])
+                write.assert_called_once_with(payload)
+
+    def test_exhausted_retries_never_write(self):
+        sleeps = []
+        with patch.object(fq, "collect_once", side_effect=ValueError("mixed dates")) as collect:
+            with patch.object(fq, "write_atomic") as write:
+                with self.assertRaises(ValueError):
+                    fq.main(attempts=3, sleeper=sleeps.append)
+                self.assertEqual(collect.call_count, 3)
+                self.assertEqual(sleeps, [60, 180])
+                write.assert_not_called()
+
+    def test_atomic_json_failure_preserves_previous_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quotes.json"
+            path.write_text("KNOWN_GOOD", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                fq.write_atomic({"value": float("nan")}, path)
+            self.assertEqual(path.read_text(encoding="utf-8"), "KNOWN_GOOD")
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_atomic_valid_json_replaces_previous_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "quotes.json"
+            path.write_text("KNOWN_GOOD", encoding="utf-8")
+            payload = {"rows": self.rows, "sources": self.status}
+            fq.write_atomic(payload, path)
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8")), payload)
+            self.assertEqual(list(Path(tmp).iterdir()), [path])
+
+    def test_cache_busting_and_market_diagnostics(self):
+        from unittest.mock import MagicMock
+        row = {"Code":"2330", "Name":"Test", "ClosingPrice":"100",
+               "Change":"1", "TradeVolume":"1000", "Date":"2026-11-26"}
+        response = MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps([row]).encode()
+        with patch.object(fq.urllib.request, "urlopen", return_value=response) as get:
+            with patch.object(fq, "validate_release", return_value="2026-11-26"):
+                with patch("builtins.print") as log:
+                    _, payload = fq.collect_once()
+                self.assertEqual(len(payload["rows"]), 2)
+                self.assertEqual(get.call_count, 2)
+                for call in get.call_args_list:
+                    req = call.args[0]
+                    self.assertIn("_daytrade_ts=", req.full_url)
+                    self.assertEqual(req.get_header("Cache-control"), "no-cache")
+                self.assertEqual(sum(c.args[0] == "PUBLIC SOURCE" for c in log.call_args_list), 2)
+
+    def test_bad_retry_configuration_rejected(self):
+        for attempts in (0, 4):
+            with self.assertRaises(ValueError):
+                fq.main(attempts=attempts)
+        with self.assertRaises(ValueError):
+            fq.main(attempts=3, delays=(1,))
+
+
 if __name__ == "__main__":
     unittest.main()
