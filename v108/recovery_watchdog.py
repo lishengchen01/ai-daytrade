@@ -120,11 +120,12 @@ def transition(previous, current):
 # The same PowerShell invocation rechecks identity/state immediately before Run.
 PS = r"""
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $task = Get-ScheduledTask -TaskName 'AI-Daytrade-V108-Shadow' -TaskPath '\'
 $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent()
 $sid = $task.Principal.UserId
 if ($sid -notmatch '^S-\d-') {
-  $sid = (New-Object System.Security.Principal.NTAccount($sid)).Translate([System.Security.Principal.SecurityIdentifier]).Value
+  $sid = ([System.Security.Principal.NTAccount]::new($sid)).Translate([System.Security.Principal.SecurityIdentifier]).Value
 }
 $actions = @($task.Actions)
 $expected = [IO.Path]::GetFullPath((Join-Path $env:DAYTRADE_RECOVERY_ROOT 'v108\start_hidden.py'))
