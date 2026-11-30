@@ -139,5 +139,72 @@ class PublicQuotesSafetyTests(unittest.TestCase):
             fq.main(attempts=3, delays=(1,))
 
 
+    def backup_csv(self, date="1151130", code="2330", close="100", change="-2"):
+        return ("日期,證券代號,證券名稱,收盤價,漲跌價差,成交股數\n"
+                + f'{date},{code},Test,{close},{change},"2,000"\n')
+
+    def test_open_csv_roc_date_signed_change_and_shares(self):
+        row, = fq.csv_listed_rows(self.backup_csv(), "2026-11-30", 1)
+        self.assertEqual(row["date"], "2026-11-30")
+        self.assertEqual(row["volume"], 2)
+        self.assertAlmostEqual(row["change"], -2 / 102 * 100)
+        self.assertEqual(row["market"], "上市")
+
+    def test_open_csv_wrong_date_and_mixed_dates_rejected(self):
+        with self.assertRaises(ValueError):
+            fq.csv_listed_rows(self.backup_csv("1151127"), "2026-11-30", 1)
+        mixed = self.backup_csv() + '1151127,2317,Test,100,1,1000\n'
+        with self.assertRaises(ValueError):
+            fq.csv_listed_rows(mixed, "2026-11-30", 1)
+
+    def test_open_csv_coverage_and_duplicate_rejected(self):
+        with self.assertRaises(ValueError):
+            fq.csv_listed_rows(self.backup_csv(), "2026-11-30", 2)
+        with self.assertRaises(ValueError):
+            fq.csv_listed_rows(self.backup_csv() + '1151130,2330,Test,100,1,1000\n',
+                               "2026-11-30", 1)
+
+    def test_open_csv_nonfinite_and_invalid_header_rejected(self):
+        for raw in (self.backup_csv(close="nan"), self.backup_csv(change="inf"),
+                    "Date,Code,Price\n20261130,2330,100\n", ""):
+            with self.assertRaises(ValueError):
+                fq.csv_listed_rows(raw, "2026-11-30", 1)
+
+    def test_recover_only_stale_listed_market(self):
+        today = datetime.datetime.now(fq.TW).date()
+        yesterday = today - datetime.timedelta(days=1)
+        rows = [dict(self.rows[0], date=yesterday.isoformat()),
+                dict(self.rows[1], date=today.isoformat())]
+        backup = [dict(rows[0], date=today.isoformat())]
+        with patch.object(fq, "fetch_listed_backup", return_value=backup) as get:
+            result, status = fq.recover_listed_date(rows, self.status)
+            get.assert_called_once_with(today.isoformat(), 1)
+            self.assertEqual(result, backup + [rows[1]])
+            self.assertEqual(status[0]["url"], fq.TWSE_OPEN_CSV)
+            self.assertEqual(fq.validate_release(result, status, today=today), today.isoformat())
+
+    def test_backup_not_called_for_same_date_or_newer_listed(self):
+        with patch.object(fq, "fetch_listed_backup") as get:
+            self.assertEqual(fq.recover_listed_date(self.rows, self.status),
+                             (self.rows, self.status))
+            rows = [dict(self.rows[0], date="2026-11-27"), self.rows[1]]
+            self.assertEqual(fq.recover_listed_date(rows, self.status),
+                             (rows, self.status))
+            get.assert_not_called()
+
+    def test_failed_backup_does_not_write(self):
+        today = datetime.datetime.now(fq.TW).date()
+        rows = [dict(self.rows[0], date=(today-datetime.timedelta(days=1)).isoformat()),
+                dict(self.rows[1], date=today.isoformat())]
+        def failed_collect():
+            fq.recover_listed_date(rows, self.status)
+        with patch.object(fq, "fetch_listed_backup", side_effect=ValueError("old CSV")):
+            with patch.object(fq, "collect_once", side_effect=failed_collect):
+                with patch.object(fq, "write_atomic") as write:
+                    with self.assertRaises(ValueError):
+                        fq.main()
+                    write.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
