@@ -104,8 +104,28 @@ class Lab:
             if (s.st_dev,s.st_ino)!=self.baseline[name][0]:
                 raise RuntimeError("opened different fixture")
             f.seek(0)
-            f.write(data[:max(1,len(data)//2)] if partial else data)
-            if not partial:f.truncate()
+            if partial:
+                # The first half can equal the original prefix. Ensure the
+                # synthetic fault actually changes bytes without completing
+                # the candidate, rather than simulating a no-op crash.
+                original=OLD[name]
+                first=next((i for i,(a,b) in enumerate(zip(original,data)) if a!=b),None)
+                if first is None:
+                    raise RuntimeError("no differing synthetic prefix")
+                cut=max(1,len(data)//2,first+1)
+                if cut>=len(data):
+                    raise RuntimeError("no partial synthetic prefix")
+                mixed=data[:cut]+original[cut:]
+                if mixed in (original,data):
+                    # Same suffix could make a prefix write complete the
+                    # update. Use a bounded synthetic torn byte instead.
+                    f.seek(first)
+                    f.write(bytes([data[first]^0xff]))
+                else:
+                    f.write(data[:cut])
+            else:
+                f.write(data)
+                f.truncate()
             f.flush();os.fsync(f.fileno())
         self._path(name)
         if partial:raise RuntimeError("injected partial write")
