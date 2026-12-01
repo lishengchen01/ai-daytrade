@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>AI 台股｜私人驗證實驗</title>
+<link rel="stylesheet" href="/browser-lab.css"><script type="module" src="/browser-lab.mjs"></script></head>
+<body><main>
+<p class="flag">隔離合成測試 · 非正式交易服務</p>
+<h1>私人裝置安全驗證</h1>
+<p>僅測試憑證與 WebAuthn。此頁不能註冊真實 iPhone 裝置身分，不能讀取行情或送出委託。</p>
+<section><h2>1. 註冊測試使用者憑證</h2>
+<p>須先由本機實驗管理者批准，且已持有指定測試 TLS 憑證。</p>
+<button id="register" type="button" disabled>註冊測試憑證</button></section>
+<section><h2>2. 驗證唯讀查詢</h2>
+<label for="direction">方向</label><select id="direction"><option value="all">全部</option><option value="long">做多</option><option value="short">做空</option></select>
+<button id="read" type="button" disabled>驗證並讀取測試結果</button>
+<p id="status" role="status" aria-live="polite">尚未驗證</p></section>
+<section><h2>三大核心功能</h2>
+<dl><dt>盤中智慧選股</dt><dd>尚未接通正式行情</dd><dt>交易計畫及資金風控</dt><dd>核准 0 張</dd><dt>元大人工下單圖解</dt><dd>不可產生可執行委託</dd></dl>
+<p>本頁不保存憑證資料或查詢結果。</p></section>
+</main></body></html>
