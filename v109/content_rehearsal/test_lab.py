@@ -7,6 +7,7 @@ import unittest
 from v109.content_rehearsal.lab import Lab,OLD,NEW,identity,security,_checked_sddl
 
 from v109.content_rehearsal.durable import prepare,session,JOURNAL
+from v109.content_rehearsal.runtime_probe import exercise,probe
 
 class ContentTests(unittest.TestCase):
     def lab(self):
@@ -157,5 +158,66 @@ class DurableContentTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             with self.assertRaisesRegex(RuntimeError,"not an isolated temp root"):
                 with session(Path(root).resolve()): pass
+
+class RuntimeAcceptanceTests(unittest.TestCase):
+    def check_original(self,root,before):
+        for k,v in OLD.items():
+            self.assertEqual((root/k).read_bytes(),v)
+            self.assertEqual((identity(root/k),security(root/k)),before[k])
+
+    def test_candidate_import_and_original_import(self):
+        with prepare() as root:
+            before={k:(identity(root/k),security(root/k)) for k in OLD}
+            self.assertEqual(exercise(root),"candidate_and_original_verified")
+            self.check_original(root,before)
+
+    def test_candidate_import_failure_recovers(self):
+        with prepare() as root:
+            before={k:(identity(root/k),security(root/k)) for k in OLD}
+            self.assertEqual(exercise(root,"import_failure"),"candidate_rejected_original_verified")
+            self.check_original(root,before)
+
+    def test_stale_nonce_rejected(self):
+        with prepare() as root,session(root) as lab:
+            lab.install()
+            with self.assertRaisesRegex(RuntimeError,"heartbeat mismatch"):
+                probe(lab,"candidate","stale")
+
+    def test_wrong_phase_rejected(self):
+        with prepare() as root,session(root) as lab:
+            lab.install()
+            with self.assertRaisesRegex(RuntimeError,"heartbeat mismatch"):
+                probe(lab,"candidate","wrong_phase")
+
+    def test_duplicate_sequence_rejected(self):
+        with prepare() as root,session(root) as lab:
+            lab.install()
+            with self.assertRaisesRegex(RuntimeError,"heartbeat mismatch"):
+                probe(lab,"candidate","duplicate")
+
+    def test_missing_heartbeat_rejected(self):
+        with prepare() as root,session(root) as lab:
+            for fault in ("silent","one"):
+                with self.subTest(fault=fault):
+                    with self.assertRaisesRegex(RuntimeError,"heartbeat mismatch"):
+                        probe(lab,"original",fault)
+
+    def test_nonzero_exit_even_with_heartbeats_rejected(self):
+        with prepare() as root,session(root) as lab:
+            with self.assertRaisesRegex(RuntimeError,"runtime probe failed"):
+                probe(lab,"original","nonzero")
+
+    def test_original_probe_failure_blocks_acceptance(self):
+        with prepare() as root:
+            before={k:(identity(root/k),security(root/k)) for k in OLD}
+            with self.assertRaisesRegex(RuntimeError,"heartbeat mismatch"):
+                exercise(root,original_fault="stale")
+            self.check_original(root,before)
+
+    def test_modified_source_never_imported(self):
+        with prepare() as root,session(root) as lab:
+            (root/"alpha.txt").write_bytes(b"raise RuntimeError('unexpected')\n")
+            with self.assertRaisesRegex(RuntimeError,"content mismatch"):
+                probe(lab,"original")
 
 if __name__=="__main__":unittest.main()
