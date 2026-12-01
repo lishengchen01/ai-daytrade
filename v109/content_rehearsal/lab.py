@@ -8,8 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-OLD={"alpha.txt":b"synthetic old alpha\n","beta.txt":b"synthetic old beta\n","gamma.txt":b"synthetic old gamma\n"}
-NEW={"alpha.txt":b"synthetic new alpha extended\n","beta.txt":b"synthetic new beta\n","gamma.txt":b"synthetic new gamma\n"}
+OLD={"alpha.txt":b"VERSION = 'original'\ndef status():\n    return VERSION\n","beta.txt":b"synthetic old beta\n","gamma.txt":b"synthetic old gamma\n"}
+NEW={"alpha.txt":b"VERSION = 'candidate'\ndef status():\n    return VERSION\n","beta.txt":b"synthetic new beta\n","gamma.txt":b"synthetic new gamma\n"}
 def digest(data): return hashlib.sha256(data).hexdigest()
 
 def identity(path):
