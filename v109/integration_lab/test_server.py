@@ -47,6 +47,14 @@ class LabHTTP(unittest.TestCase):
     def test_no_plan_on_invalid_or_empty_scan(self):
         for s in ("empty","expired","data_blocked","authorization_blocked","scan_unavailable","outside"):
             self.assertIsNone(self.read(s=s)["plan_preview"])
+    def test_manual_guide_transport(self):
+        for scenario,state in (("qualified","entry_example"),("filled_long","protection_example"),("filled_short","protection_example"),("partial_fill","odd_lot_review"),("pending_entry","pending_entry_review"),("existing_protection","existing_protection_review"),("position_expired","position_requires_review"),("position_unverified","position_unverified")):
+            g=self.read(s=scenario)["manual_guide"]
+            self.assertEqual(g["state"],state)
+            self.assertEqual(g["approved_lots"],0)
+            self.assertFalse(g["order_allowed"])
+    def test_guide_auth_block(self):
+        self.assertIsNone(self.read(s="authorization_blocked")["manual_guide"])
     def test_direction(self):
         self.assertEqual(self.read("short")["status"],"no_candidates")
         self.assertEqual(self.read("long")["status"],"qualified_read_only")

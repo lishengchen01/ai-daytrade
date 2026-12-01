@@ -11,11 +11,12 @@ from v1071.strategy import TW
 from v108.signal_bridge import REQUIRED_CHECKS
 from v108.private_candidate_buffer import PrivateCandidateBuffer
 from v109.integration_lab.plan_preview import candidate_preview
+from v109.integration_lab.manual_guide import scenario_guide
 
 ASSETS = Path(__file__).resolve().parent
 NOW = datetime(2026, 11, 30, 10, 0, tzinfo=TW)
 GRANTS = dict(retention_allowed=True, trading_day_verified=True, data_health_verified=True)
-SCENARIOS = {"qualified_short", "account_blocked", "qualified", "empty", "expired", "data_blocked", "scan_unavailable", "outside", "authorization_blocked"}
+SCENARIOS = {"filled_long","filled_short","partial_fill","pending_entry","existing_protection","position_expired","position_unverified","qualified_short", "account_blocked", "qualified", "empty", "expired", "data_blocked", "scan_unavailable", "outside", "authorization_blocked"}
 
 def make_snapshot(direction, scenario):
     if scenario not in SCENARIOS:
@@ -23,13 +24,13 @@ def make_snapshot(direction, scenario):
     b = PrivateCandidateBuffer()
     # Fixture deliberately exercises existing real-signal validation internally.
     # Its outer transport always marks it SYNTHETIC; never use as a live source.
-    sig = dict(symbol="9999", direction="SHORT_CONDITIONS" if scenario=="qualified_short" else "LONG_CONDITIONS", at=(NOW-timedelta(seconds=10)).isoformat(),
+    sig = dict(symbol="9999", direction="SHORT_CONDITIONS" if scenario in ("qualified_short","filled_short") else "LONG_CONDITIONS", at=(NOW-timedelta(seconds=10)).isoformat(),
                sample=False, checks={k:True for k in REQUIRED_CHECKS})
     audit = dict(status="completed", verified_signals=[] if scenario=="empty" else [sig])
     if scenario=="scan_unavailable":
         audit["status"]="api_error"
     b.ingest(audit, now=NOW, **dict(GRANTS, data_health_verified=scenario!="data_blocked"))
-    clock = NOW + timedelta(seconds=91) if scenario=="expired" else NOW
+    clock = NOW + timedelta(seconds=91) if scenario in ("expired","position_expired") else NOW
     if scenario=="outside":
         clock=NOW.replace(hour=14)
     raw=b.read(now=clock,direction=direction,owner_verified=scenario!="authorization_blocked",
@@ -37,7 +38,8 @@ def make_snapshot(direction, scenario):
     plan = candidate_preview(raw["candidates"][0], account_available=scenario!="account_blocked") if len(raw["candidates"])==1 else None
     return dict(schema="daytrade-integration-lab-v1",mode="synthetic-only",as_of=clock.isoformat(),
                 status=raw["status"], candidates=raw["candidates"], plan_status="not_connected",
-                approved_lots=0,order_allowed=False, plan_preview=plan)
+                approved_lots=0,order_allowed=False, plan_preview=plan,
+                manual_guide=scenario_guide(plan,raw["candidates"],scenario,clock))
 
 def make_server():
     token=secrets.token_urlsafe(32)

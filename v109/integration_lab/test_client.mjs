@@ -19,7 +19,7 @@ test("reject direction mismatch",async()=>{const x=await (await query()).json();
 test("blocked states have no candidate",async()=>{for(const s of ["empty","expired","data_blocked","scan_unavailable","outside","authorization_blocked"]){assert.equal(validate(await (await query("all",s)).json(),"all").items.length,0);}});
 function fakeDoc(){
  const nodes={};
- for(const id of ["lab-token","trade-direction","scenario","status","candidates","plan-status","plan-fields","order-status","trade-scan"]){
+ for(const id of ["lab-token","trade-direction","scenario","status","candidates","plan-status","plan-fields","order-status","guide-fields","trade-scan"]){
   nodes[id]={value:"",textContent:"",children:[],listeners:{},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.listeners[k]=f;}};
  }
  nodes["lab-token"].value=cfg.lab_token;nodes["trade-direction"].value="all";nodes.scenario.value="qualified";
@@ -71,4 +71,23 @@ test("failed authorization clears rendered plan",async()=>{
  const doc=fakeDoc();const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
  await read();assert.equal(doc.nodes["plan-fields"].children.length,18);
  doc.nodes["lab-token"].value="bad";await read();assert.equal(doc.nodes["plan-fields"].children.length,0);
+});
+
+test("guide rejects mismatched protection direction and quantity",async()=>{
+ for(const [k,v] of [["exit_side","buy"],["fixture_lots",2],["approved_lots",1],["stop_relation","ge"],["stop_reference_cents",1]]){const x=await (await query("all","filled_long")).json();x.manual_guide[k]=v;assert.throws(()=>validate(x,"all"));}
+});
+test("manual guide renders then clears with position warning on expiry",async()=>{
+ const doc=fakeDoc();let cb;doc.nodes.scenario.value="filled_long";
+ const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,fn=>{cb=fn;return 1;},()=>{});
+ await read();assert.equal(doc.nodes["guide-fields"].children.length,12);assert.match(doc.nodes["order-status"].textContent,/合成二擇一/);
+ cb();assert.equal(doc.nodes["guide-fields"].children.length,0);assert.match(doc.nodes["order-status"].textContent,/不自動撤單/);
+});
+test("expired position independently warns without prices",async()=>{
+ const doc=fakeDoc();doc.nodes.scenario.value="position_expired";
+ const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
+ await read();assert.equal(doc.nodes["guide-fields"].children.length,0);assert.match(doc.nodes["order-status"].textContent,/仍有持倉/);
+});
+test("blocked and partial positions never render guide fields",async()=>{
+ const doc=fakeDoc();const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
+ for(const s of ["partial_fill","pending_entry","existing_protection","position_unverified","authorization_blocked"]){doc.nodes.scenario.value=s;await read();assert.equal(doc.nodes["guide-fields"].children.length,0);}
 });
