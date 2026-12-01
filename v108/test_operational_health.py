@@ -130,5 +130,19 @@ class HealthTests(unittest.TestCase):
         d=self.diag(symbol="SENSITIVE",api_key="SENSITIVE",endpoint="SENSITIVE")
         self.assertNotIn("SENSITIVE",json.dumps(d))
 
+
+    def test_dispatch_reason_counts_legacy_and_valid(self):
+        self.assertNotIn("push_diagnostics",self.diag())
+        d=self.diag(attempted_alerts=0,notifications_sent=0,
+                    push_expired_before_send=1,push_duplicate_reservation=1,
+                    push_owner_check_interrupted=0,push_provider_no_acceptance=0)
+        self.assertEqual(d["push_diagnostics"]["push_expired_before_send"],1)
+        self.assertEqual(d["push_diagnostics"]["push_duplicate_reservation"],1)
+
+    def test_dispatch_reason_counts_inconsistent_rejected(self):
+        d=self.diag(push_expired_before_send=1,push_duplicate_reservation=0,
+                    push_owner_check_interrupted=0,push_provider_no_acceptance=0)
+        self.assertNotIn("push_diagnostics",d)
+
 if __name__ == "__main__":
     unittest.main()
