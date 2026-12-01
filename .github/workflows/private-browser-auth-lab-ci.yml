@@ -1,0 +1,20 @@
+name: Private browser authentication synthetic rehearsal
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/browser_auth_lab.py'
+      - 'v109/integration_lab/test_browser_auth_lab.py'
+      - '.github/workflows/private-browser-auth-lab-ci.yml'
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'webauthn==3.0.1'
+      - run: python -m unittest v109.integration_lab.test_browser_auth_lab -v
