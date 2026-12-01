@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "fetch_quotes.py"
+      - "stamp_public_home.py"
+      - ".github/workflows/deploy-ui.yml"
       - "tests/test_public_quotes.py"
       - ".github/workflows/quotes.yml"
       - ".github/workflows/public-quotes-ci.yml"
@@ -19,7 +21,9 @@ jobs:
       - name: Syntax check
         run: python -m py_compile fetch_quotes.py tests/test_public_quotes.py
       - name: Offline validation regressions (no Fugle API calls)
-        run: python -m unittest discover -s tests -p 'test_public_quotes.py' -v
+        run: |
+          python -m unittest discover -s tests -p 'test_public_quotes.py' -v
+          python stamp_public_home.py selftest
 
   incident-live-validation:
     if: github.event_name == 'pull_request' && github.head_ref == 'candidate/p0-authorized-csv-20261130'
