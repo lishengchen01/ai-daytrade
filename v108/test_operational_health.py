@@ -89,5 +89,46 @@ class HealthTests(unittest.TestCase):
                 c._http("synthetic")
         self.assertEqual((c.health_success,c.health_error,c.health_rate_limited),(1,1,1))
 
+
+    def diag(self, **changes):
+        self.save("shadow-v108-status.json",dict(
+            dict(self.scan,qualified_count=2,push_ready_count=2,attempted_alerts=2,
+                 notifications_sent=2,push_mode="LOCAL_PRIVATE_ENABLED"),**changes))
+        return h.local_signal_diagnosis(self.root,self.now)
+
+    def test_local_chain_provider_acceptance_is_not_handset_delivery(self):
+        d=self.diag()
+        self.assertEqual(d["state"],"provider_accepted_not_handset_verified")
+        self.assertEqual(d["handset_delivery"],"unverified")
+
+    def test_local_chain_stale_outside_session_and_error(self):
+        for changes, expected in [
+            (dict(checked_at=(self.now-timedelta(seconds=661)).isoformat()),"scanner_unverified"),
+            (dict(status="outside_session"),"outside_session"),
+            (dict(status="blocked_or_error"),"scan_not_completed")]:
+            self.assertEqual(self.diag(**changes)["state"],expected)
+
+    def test_local_chain_no_requests_or_candidates(self):
+        zeros=dict(qualified_count=0,push_ready_count=0,attempted_alerts=0,notifications_sent=0)
+        self.assertEqual(self.diag(requests=0,**zeros)["state"],"no_market_requests")
+        self.assertEqual(self.diag(**zeros)["state"],"no_reported_candidates")
+        self.assertEqual(self.diag(push_ready_count=0,attempted_alerts=0,notifications_sent=0)["state"],"no_push_ready_candidates")
+
+    def test_local_chain_push_gates(self):
+        for mode,expected in [("SHADOW_DISABLED","private_push_not_enabled"),
+                              (None,"private_push_unverified"),
+                              ("LOCAL_PRIVATE_ENABLED","no_attempt_reason_unverified")]:
+            self.assertEqual(self.diag(push_mode=mode,attempted_alerts=0,notifications_sent=0)["state"],expected)
+
+    def test_local_chain_zero_partial_and_inconsistent_acceptance(self):
+        self.assertEqual(self.diag(notifications_sent=0)["state"],"attempted_no_provider_acceptance")
+        self.assertEqual(self.diag(notifications_sent=1)["state"],"partial_provider_acceptance")
+        self.assertEqual(self.diag(notifications_sent=3)["state"],"aggregate_unverified")
+        self.assertEqual(self.diag(attempted_alerts=True)["state"],"aggregate_unverified")
+
+    def test_local_chain_no_sensitive_values(self):
+        d=self.diag(symbol="SENSITIVE",api_key="SENSITIVE",endpoint="SENSITIVE")
+        self.assertNotIn("SENSITIVE",json.dumps(d))
+
 if __name__ == "__main__":
     unittest.main()
