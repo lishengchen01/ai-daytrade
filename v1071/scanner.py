@@ -292,7 +292,24 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         mark("大盤即時報價或方向未確認", len(picks))
         return [], "無法驗證當日即時大盤方向"
     results = []
-    for p in picks:
+    for position, p in enumerate(picks):
+        if coverage_slot is not None and position >= 5:
+            # Extra coverage must never postpone dispatch of an already
+            # qualified original candidate (or a first qualifying extra).
+            # The 60s start guard is not a hard network deadline.
+            extra_now = check_clock().astimezone(TW)
+            if results:
+                mark("覆蓋研究優先保留已有訊號")
+                break
+            if (extra_now < now or extra_now - now > timedelta(seconds=60)
+                    or extra_now.date() != now.date()
+                    or not time(9, 7) <= extra_now.time() <= time(13, 20)):
+                mark("覆蓋研究額外掃描時間不足")
+                break
+            # Reserve room for the six normal requests plus one index refresh.
+            if client.calls + 7 > client.LIMIT:
+                mark("覆蓋研究額外掃描額度不足")
+                break
         if coverage_slot is not None and client.calls >= client.LIMIT:
             mark("覆蓋研究請求額度已用盡")
             break
