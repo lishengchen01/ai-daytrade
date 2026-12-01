@@ -109,5 +109,100 @@ class ExpandedCoverageTests(unittest.TestCase):
         short={"rows":ROWS[:3]+ROWS[-2:]}
         self.assertEqual(_candidate_rows(short,DAY,coverage_slot=0),_candidate_rows(short,DAY))
 
+
+    def test_budget_counts_failed_calls_and_blocks_46th(self):
+        from v1071.scanner import _CoverageBudget
+        c=FakeClient(); b=_CoverageBudget(c)
+        for _ in range(45):
+            b.quote("9001")
+        with self.assertRaises(RuntimeError):
+            b.quote("9001")
+        self.assertEqual((b.calls,len(c.calls)),(45,45))
+        class Failed:
+            def quote(self,s): raise TimeoutError()
+        b=_CoverageBudget(Failed())
+        with self.assertRaises(TimeoutError):
+            b.quote("9001")
+        self.assertEqual(b.calls,1)
+
+    def test_public_snapshot_timeout_once_only(self):
+        from v1071.scanner import _get_daily_candidate
+        from urllib.error import URLError
+        for exc in (TimeoutError(), URLError(TimeoutError())):
+            with patch("v1071.scanner._get_daily",side_effect=[exc,DAILY]) as f:
+                self.assertEqual(_get_daily_candidate(),DAILY)
+                self.assertEqual(f.call_count,2)
+        for exc in (ValueError(),URLError("no connection")):
+            with patch("v1071.scanner._get_daily",side_effect=exc) as f:
+                with self.assertRaises(type(exc)):
+                    _get_daily_candidate()
+                self.assertEqual(f.call_count,1)
+        with patch("v1071.scanner._get_daily",side_effect=TimeoutError()) as f:
+            with self.assertRaises(TimeoutError):
+                _get_daily_candidate()
+            self.assertEqual(f.call_count,2)
+
+    def test_stale_stock_skips_candles(self):
+        class OldStock(FakeClient):
+            def quote(self,s):
+                q=super().quote(s)
+                if s not in ("IX0001","9001","9002"):
+                    q["lastTrade"]["time"]-=91_000_000
+                return q
+        c=OldStock(); diag={}
+        self.assertEqual(self.scan(c,coverage_slot=0,diagnostics=diag),[])
+        self.assertEqual(diag["覆蓋研究節省行情請求"],7)
+        self.assertFalse(any(method=="candles" for method,_ in c.calls))
+
+    def test_peer_timestamp_not_renewed_at_final_evaluation(self):
+        class OldPeer(FakeClient):
+            def quote(self,s):
+                q=super().quote(s)
+                if s in ("9001","9002"):
+                    q["lastTrade"]["time"]-=85_000_000
+                return q
+        c=OldPeer(); diag={}
+        # Peer checks are still fresh. Advance time at the first candle return.
+        clock=[NOW]
+        orig=c.minute_candles
+        def candles(s):
+            x=orig(s)
+            clock[0]=NOW+timedelta(seconds=6)
+            return x
+        c.minute_candles=candles
+        with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
+            results,_=scan_real(CFG,client=c,now=NOW,daily=DAILY,
+                clock=lambda:clock[0],coverage_slot=0,diagnostics=diag)
+        self.assertEqual(results,[])
+        self.assertEqual(diag["覆蓋研究同業最終驗證失敗"],1)
+
+    def test_stale_index_revalidated_within_budget(self):
+        class MovingIndex(FakeClient):
+            def __init__(self):
+                super().__init__()
+                self.clock=NOW
+                self.index_calls=0
+            def quote(self,s):
+                q=super().quote(s)
+                stamp=int(self.clock.timestamp()*1e6)
+                q["lastTrade"]["time"]=stamp
+                q["lastUpdated"]=stamp
+                if s=="IX0001":
+                    self.index_calls+=1
+                    if self.index_calls==1:
+                        q["lastUpdated"]-=89_000_000
+                return q
+            def minute_candles(self,s):
+                self.clock+=timedelta(seconds=2)
+                return super().minute_candles(s)
+        c=MovingIndex(); diag={}
+        with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
+            results,_=scan_real(CFG,client=c,now=NOW,daily=DAILY,
+                clock=lambda:c.clock,coverage_slot=0,diagnostics=diag)
+        self.assertEqual(len(results),7)
+        self.assertEqual(c.index_calls,2)
+        self.assertEqual(len(c.calls),45)
+        self.assertEqual(diag["覆蓋研究大盤重新驗證"],1)
+
 if __name__=="__main__":
     unittest.main()
