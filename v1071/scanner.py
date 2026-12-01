@@ -115,7 +115,7 @@ def _get_daily(url=DAILY_URL):
     return j
 
 
-def _candidate_rows(daily, today):
+def _candidate_rows(daily, today, *, coverage_slot=None):
     rows = [r for r in daily["rows"] if isinstance(r, dict) and
             isinstance(r.get("date"), str) and r["date"] < today and
             isinstance(r.get("symbol"), str) and r["symbol"].isdigit() and
@@ -136,7 +136,21 @@ def _candidate_rows(daily, today):
     eligible = [r for r in prev if isinstance(r.get("change"), (float, int)) and
                 not isinstance(r["change"], bool) and 2 <= abs(r["change"]) <= 4 and
                 r["volume"] >= 500]
-    return sorted(eligible, key=lambda r: -r["volume"])[:5], prev
+    ranked = sorted(eligible, key=lambda r: -r["volume"])
+    if coverage_slot is None:
+        return ranked[:5], prev
+    # Candidate mode only: preserve all original top five, add at most two
+    # rotating entries within the unchanged initial selection filters.
+    if type(coverage_slot) is not int or not 0 <= coverage_slot <= 50:
+        raise ValueError("invalid coverage slot")
+    if len({r["symbol"] for r in prev}) != len(prev):
+        return [], []
+    extras = ranked[5:]
+    if not extras:
+        return ranked[:5], prev
+    start = (coverage_slot * 2) % len(extras)
+    return ranked[:5] + [extras[(start+i) % len(extras)]
+                         for i in range(min(2,len(extras)))], prev
 
 
 def _index_symbol(client, config, today):
@@ -195,7 +209,7 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None):
     return 0
 
 
-def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None):
+def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None):
     """Return only research judgments, with optional aggregate rejection counts.
 
     Diagnostics are anonymized counts by gate, not raw quote or per-stock data.
@@ -217,7 +231,7 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         return [], "尚未核實券商個人現股當沖雙向交易資格"
     client = client or FugleClient()
     daily = daily if daily is not None else _get_daily()
-    picks, prev = _candidate_rows(daily, now.date().isoformat())
+    picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot)
     if not picks:
         mark("盤後候選缺失或過期")
         return [], "前交易日公開盤後初篩資料缺失或逾期"
@@ -244,6 +258,13 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             short_ok = ticker.get("canDayTrade") is True and config.get("broker_sell_first_verified") is True
             peer_dir = _sector_direction(client, ticker, prev, now, diagnostics=diagnostics,
                                          clock=check_clock)
+            # The existing strategy cannot pass with unverified sector direction.
+            # In the explicit candidate mode, skip those two redundant requests.
+            # Default production call path remains unchanged.
+            if coverage_slot is not None and peer_dir == 0:
+                mark("族群方向未得到驗證")
+                mark("覆蓋研究節省行情請求", 2)
+                continue
             q = client.quote(symbol)
             bars = client.minute_candles(symbol)
             # Re-evaluate at the end of the series of network requests:
