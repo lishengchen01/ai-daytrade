@@ -2,6 +2,8 @@ name: Candidate coverage offline study
 on:
   pull_request:
     paths:
+      - 'v108/**'
+      - 'v1071/audit_live.py'
       - 'v1071/scanner.py'
       - 'v109/test_scanner_coverage_candidate.py'
       - 'v109/coverage_study.py'
@@ -17,5 +19,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest v109.test_coverage_study v109.test_scanner_coverage_candidate -v
+      - run: python -m unittest v109.test_coverage_study v109.test_scanner_coverage_candidate v108.test_coverage_release -v
       - run: python -m v109.coverage_study
