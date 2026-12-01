@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 import json
 import os
 import urllib.request
+import urllib.error
 
 from .fugle import FugleClient
 from .strategy import evaluate, microseconds_to_time
@@ -115,6 +116,49 @@ def _get_daily(url=DAILY_URL):
     return j
 
 
+def _get_daily_candidate():
+    # Public TWSE/TPEx snapshot only. A single bounded timeout retry; never
+    # substitute an older file, never retry malformed payloads.
+    try:
+        return _get_daily()
+    except (TimeoutError, urllib.error.URLError) as exc:
+        if isinstance(exc, urllib.error.URLError) and not isinstance(exc.reason, TimeoutError):
+            raise
+        return _get_daily()
+
+
+class _CoverageBudget:
+    """One candidate round, at most the existing client ceiling of 45 calls.
+
+    Counts attempted transport methods, including failures. This is NOT an
+    account-wide limiter and does not replace FugleClient's rolling limiter.
+    No caching, extra process, or automatic Fugle retry.
+    """
+    LIMIT = 45
+
+    def __init__(self, client):
+        self.client = client
+        self.calls = 0
+
+    def _call(self, name, *args, **kwargs):
+        if self.calls >= self.LIMIT:
+            raise RuntimeError("candidate request budget exhausted")
+        self.calls += 1
+        return getattr(self.client, name)(*args, **kwargs)
+
+    def ticker(self, *args, **kwargs):
+        return self._call("ticker", *args, **kwargs)
+
+    def tickers(self, *args, **kwargs):
+        return self._call("tickers", *args, **kwargs)
+
+    def quote(self, *args, **kwargs):
+        return self._call("quote", *args, **kwargs)
+
+    def minute_candles(self, *args, **kwargs):
+        return self._call("minute_candles", *args, **kwargs)
+
+
 def _candidate_rows(daily, today, *, coverage_slot=None):
     rows = [r for r in daily["rows"] if isinstance(r, dict) and
             isinstance(r.get("date"), str) and r["date"] < today and
@@ -174,7 +218,7 @@ def _index_symbol(client, config, today):
     return index
 
 
-def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None):
+def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None, *, evidence=None):
     def note(key):
         if diagnostics is not None:
             diagnostics[key] = diagnostics.get(key, 0) + 1
@@ -203,6 +247,8 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None):
             note("同業即時行情未通過驗證")
             return 0
         directions.append(_direction(q))
+        if evidence is not None:
+            evidence.append((r["symbol"], q))
     if directions[0] and directions[0] == directions[1]:
         return directions[0]
     note("同業漲跌方向不一致或平盤")
@@ -230,7 +276,9 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
     if not config.get("broker_permission_verified"):
         return [], "尚未核實券商個人現股當沖雙向交易資格"
     client = client or FugleClient()
-    daily = daily if daily is not None else _get_daily()
+    if coverage_slot is not None:
+        client = _CoverageBudget(client)
+    daily = daily if daily is not None else (_get_daily_candidate() if coverage_slot is not None else _get_daily())
     picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot)
     if not picks:
         mark("盤後候選缺失或過期")
@@ -245,6 +293,9 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         return [], "無法驗證當日即時大盤方向"
     results = []
     for p in picks:
+        if coverage_slot is not None and client.calls >= client.LIMIT:
+            mark("覆蓋研究請求額度已用盡")
+            break
         symbol = p["symbol"]
         try:
             ticker = client.ticker(symbol)
@@ -256,8 +307,9 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             # canDayTrade=True denotes bidirectional stock eligibility; broker permission is a separate gate.
             buy_ok = ticker.get("canDayTrade") is True or ticker.get("canBuyDayTrade") is True
             short_ok = ticker.get("canDayTrade") is True and config.get("broker_sell_first_verified") is True
+            peer_evidence = [] if coverage_slot is not None else None
             peer_dir = _sector_direction(client, ticker, prev, now, diagnostics=diagnostics,
-                                         clock=check_clock)
+                                         clock=check_clock, evidence=peer_evidence)
             # The existing strategy cannot pass with unverified sector direction.
             # In the explicit candidate mode, skip those two redundant requests.
             # Default production call path remains unchanged.
@@ -266,6 +318,13 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
                 mark("覆蓋研究節省行情請求", 2)
                 continue
             q = client.quote(symbol)
+            if coverage_slot is not None:
+                received = check_clock().astimezone(TW)
+                if not _valid_quote(q, symbol, received):
+                    mark("個股即時報價不完整或過期")
+                    mark("個股報價原因：" + _quote_rejection_reason(q, symbol, received))
+                    mark("覆蓋研究節省行情請求")
+                    continue
             bars = client.minute_candles(symbol)
             # Re-evaluate at the end of the series of network requests:
             # quote may be stale by the time K bars have been obtained.
@@ -280,6 +339,30 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             if bars.get("timeframe") not in ("1", 1):
                 mark("分鐘K資料格式不符合")
                 continue
+            if coverage_slot is not None:
+                # Revalidate ORIGINAL timestamps at the final decision.
+                # Refresh only a stale index, once per candidate, within
+                # the hard round cap. Never replace peers by direction.
+                if not _valid_quote(mquote, index, checked_at, expected_type="INDEX"):
+                    mquote = client.quote(index)
+                    checked_at = check_clock().astimezone(TW)
+                    mark("覆蓋研究大盤重新驗證")
+                if (not _valid_quote(mquote, index, checked_at, expected_type="INDEX")
+                        or not _direction(mquote)):
+                    mark("覆蓋研究大盤最終驗證失敗")
+                    continue
+                if (len(peer_evidence) != 2
+                        or any(not _valid_quote(pq, ps, checked_at)
+                               for ps, pq in peer_evidence)):
+                    mark("覆蓋研究同業最終驗證失敗")
+                    continue
+                if not _valid_quote(q, symbol, checked_at):
+                    mark("個股即時報價不完整或過期")
+                    continue
+                if (checked_at.date().isoformat() != today
+                        or not time(9, 7) <= checked_at.time() <= time(13, 20)):
+                    mark("覆蓋研究已離開掃描時段")
+                    break
             context = {
                 "trading_date": today, "is_trade_day": True,
                 "verified_at": checked_at.isoformat(),
