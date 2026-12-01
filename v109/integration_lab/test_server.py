@@ -28,6 +28,25 @@ class LabHTTP(unittest.TestCase):
         self.assertEqual(v["plan_status"],"not_connected")
         self.assertEqual(len(v["candidates"]),1)
         self.assertNotIn("price",v["candidates"][0])
+    def test_plan_transport(self):
+        v=self.read()
+        p=v["plan_preview"]
+        self.assertEqual(p["status"],"research_preview")
+        self.assertEqual(p["signal_id"],v["candidates"][0]["signalId"])
+        self.assertEqual(p["expires_at"],v["candidates"][0]["expiresAt"])
+        self.assertEqual(p["approved_lots"],0)
+    def test_short_plan_transport(self):
+        v=self.read("short","qualified_short")
+        self.assertEqual(v["plan_preview"]["direction"],"short")
+        self.assertEqual(v["plan_preview"]["status"],"research_preview")
+    def test_missing_account_plan(self):
+        v=self.read(s="account_blocked")
+        self.assertEqual(v["status"],"qualified_read_only")
+        self.assertEqual(v["plan_preview"]["status"],"risk_or_account_blocked")
+        self.assertNotIn("limit_cents",v["plan_preview"])
+    def test_no_plan_on_invalid_or_empty_scan(self):
+        for s in ("empty","expired","data_blocked","authorization_blocked","scan_unavailable","outside"):
+            self.assertIsNone(self.read(s=s)["plan_preview"])
     def test_direction(self):
         self.assertEqual(self.read("short")["status"],"no_candidates")
         self.assertEqual(self.read("long")["status"],"qualified_read_only")

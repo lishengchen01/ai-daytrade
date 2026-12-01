@@ -19,7 +19,7 @@ test("reject direction mismatch",async()=>{const x=await (await query()).json();
 test("blocked states have no candidate",async()=>{for(const s of ["empty","expired","data_blocked","scan_unavailable","outside","authorization_blocked"]){assert.equal(validate(await (await query("all",s)).json(),"all").items.length,0);}});
 function fakeDoc(){
  const nodes={};
- for(const id of ["lab-token","trade-direction","scenario","status","candidates","plan-status","order-status","trade-scan"]){
+ for(const id of ["lab-token","trade-direction","scenario","status","candidates","plan-status","plan-fields","order-status","trade-scan"]){
   nodes[id]={value:"",textContent:"",children:[],listeners:{},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.listeners[k]=f;}};
  }
  nodes["lab-token"].value=cfg.lab_token;nodes["trade-direction"].value="all";nodes.scenario.value="qualified";
@@ -45,4 +45,30 @@ test("late result after direction change cannot render",async()=>{
  const {read}=mount(doc,async(path,opt)=>{const res=await fetch(cfg.url+path,opt);await gate;return res;},()=>100,()=>1,()=>{});
  const pending=read();doc.nodes["trade-direction"].value="short";doc.nodes["trade-direction"].listeners.change();unblock();await pending;
  assert.equal(doc.nodes.candidates.children.length,0);
+});
+
+test("plan binding and expiry tampering rejected",async()=>{
+ for(const k of ["signal_id","expires_at"]){const x=await (await query()).json();x.plan_preview[k]="wrong";assert.throws(()=>validate(x,"all"));}
+});
+test("reject plan approval or wrong prices",async()=>{
+ for(const [k,v] of [["approved_lots",1],["order_allowed",true],["stop_cents",6000],["net_tp2_cents",1]]){const x=await (await query()).json();x.plan_preview[k]=v;assert.throws(()=>validate(x,"all"));}
+});
+test("long plan renders and clears on expiry",async()=>{
+ const doc=fakeDoc();let cb;
+ const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,fn=>{cb=fn;return 1;},()=>{});
+ await read();assert.equal(doc.nodes["plan-fields"].children.length,18);
+ assert.match(doc.nodes["plan-status"].textContent,/0 張核准/);
+ cb();assert.equal(doc.nodes["plan-fields"].children.length,0);
+});
+test("short and missing-account plan",async()=>{
+ const doc=fakeDoc();const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
+ doc.nodes.scenario.value="qualified_short";doc.nodes["trade-direction"].value="short";await read();
+ assert.equal(doc.nodes["plan-fields"].children.length,18);
+ doc.nodes.scenario.value="account_blocked";doc.nodes["trade-direction"].value="all";await read();
+ assert.equal(doc.nodes["plan-fields"].children.length,0);assert.match(doc.nodes["plan-status"].textContent,/資料不足/);
+});
+test("failed authorization clears rendered plan",async()=>{
+ const doc=fakeDoc();const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
+ await read();assert.equal(doc.nodes["plan-fields"].children.length,18);
+ doc.nodes["lab-token"].value="bad";await read();assert.equal(doc.nodes["plan-fields"].children.length,0);
 });
