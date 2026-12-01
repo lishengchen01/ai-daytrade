@@ -80,12 +80,12 @@ class ExpandedCoverageTests(unittest.TestCase):
                 base=FakeClient(direction=d); candidate=FakeClient(direction=d)
                 b=self.scan(base); c=self.scan(candidate,coverage_slot=0)
                 self.assertEqual(len(b),5)
-                self.assertEqual(len(c),7)
+                self.assertEqual(len(c),5)
                 self.assertEqual(c[:5],b)
                 self.assertTrue(all(x["direction"]==expected and len(x["checks"])==9
                                     and all(v is True for v in x["checks"].values()) for x in c))
                 self.assertEqual(len(base.calls),32)
-                self.assertEqual(len(candidate.calls),44)
+                self.assertEqual(len(candidate.calls),32)
 
     def test_sector_failure_skips_redundant_calls_not_safety(self):
         base=FakeClient(sector_fail=True); candidate=FakeClient(sector_fail=True)
@@ -199,10 +199,57 @@ class ExpandedCoverageTests(unittest.TestCase):
         with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
             results,_=scan_real(CFG,client=c,now=NOW,daily=DAILY,
                 clock=lambda:c.clock,coverage_slot=0,diagnostics=diag)
-        self.assertEqual(len(results),7)
+        self.assertEqual(len(results),5)
         self.assertEqual(c.index_calls,2)
-        self.assertEqual(len(c.calls),45)
+        self.assertEqual(len(c.calls),33)
         self.assertEqual(diag["覆蓋研究大盤重新驗證"],1)
+
+
+    def test_additional_candidate_can_pass_when_original_five_fail(self):
+        class Mixed(FakeClient):
+            def quote(self,s):
+                q=super().quote(s)
+                if s in {str(1000+i) for i in range(5)}:
+                    q["avgPrice"]=107
+                return q
+        c=Mixed(); diag={}
+        results=self.scan(c,coverage_slot=0,diagnostics=diag)
+        self.assertEqual([x["symbol"] for x in results],["1005"])
+        self.assertTrue(all(v is True for v in results[0]["checks"].values()))
+        self.assertEqual(len(c.calls),38)
+        self.assertEqual(diag["覆蓋研究優先保留已有訊號"],1)
+        self.assertNotIn(("ticker","1006"),c.calls)
+
+    def test_two_extras_if_no_signal_and_no_delay(self):
+        class NoVWAP(FakeClient):
+            def quote(self,s):
+                q=super().quote(s)
+                q["avgPrice"]=107
+                return q
+        c=NoVWAP()
+        self.assertEqual(self.scan(c,coverage_slot=0),[])
+        self.assertEqual(len(c.calls),44)
+
+    def test_late_round_skips_additional_stocks(self):
+        class Slow(FakeClient):
+            def __init__(self):
+                super().__init__(); self.clock=NOW
+            def quote(self,s):
+                q=super().quote(s)
+                q["avgPrice"]=107
+                q["lastTrade"]["time"]=int(self.clock.timestamp()*1e6)
+                q["lastUpdated"]=int(self.clock.timestamp()*1e6)
+                return q
+            def minute_candles(self,s):
+                self.clock+=timedelta(seconds=13)
+                return super().minute_candles(s)
+        c=Slow(); diag={}
+        with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
+            results,_=scan_real(CFG,client=c,now=NOW,daily=DAILY,
+                clock=lambda:c.clock,coverage_slot=0,diagnostics=diag)
+        self.assertEqual(results,[])
+        self.assertEqual(diag["覆蓋研究額外掃描時間不足"],1)
+        self.assertNotIn(("ticker","1005"),c.calls)
 
 if __name__=="__main__":
     unittest.main()
