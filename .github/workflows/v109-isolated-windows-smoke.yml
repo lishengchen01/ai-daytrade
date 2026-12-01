@@ -1,0 +1,20 @@
+name: V109 isolated Windows scheduler smoke
+on:
+  pull_request:
+    paths:
+      - 'v109/lab_ci/**'
+      - '.github/workflows/v109-isolated-windows-smoke.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-windows:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Synthetic limited task and ACL recovery
+        shell: pwsh
+        run: ./v109/lab_ci/isolated_windows_smoke.ps1
