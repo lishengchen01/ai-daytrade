@@ -113,4 +113,26 @@ class BrowserTests(unittest.TestCase):
         self.denied(lambda:self.finish(c,who="other"))
         self.assertEqual(self.finish(c)["status"],"not_connected")
         self.denied(lambda:self.finish(self.assertion(self.challenge(),flags=5)))
+    def get_ui(self,path,who="owner",headers=None):
+        ctx=ssl.create_default_context(cafile=str(self.root/"ca.crt"))
+        if who: ctx.load_cert_chain(self.root/(who+".crt"),self.root/(who+".key"))
+        return urlopen(Request(self.origin+path,headers=headers or {}),context=ctx,timeout=5)
+    def test_ui_assets_require_owner_and_no_store(self):
+        for path,fragment,mime in (("/",b'id="register"',"text/html"),
+             ("/browser-lab.mjs",b"navigator.credentials","text/javascript"),
+             ("/browser-lab.css",b"color-scheme","text/css")):
+            with self.get_ui(path) as r:
+                self.assertIn(fragment,r.read())
+                self.assertIn(mime,r.headers["Content-Type"])
+                self.assertEqual(r.headers["Cache-Control"],"no-store, private")
+                self.assertIn("frame-ancestors 'none'",r.headers["Content-Security-Policy"])
+            self.denied(lambda:self.get_ui(path,"other"))
+        self.access.revoke()
+        self.denied(lambda:self.get_ui("/"))
+    def test_ui_rejects_cross_site_and_non_asset(self):
+        self.denied(lambda:self.get_ui("/",headers={"Sec-Fetch-Site":"cross-site"}))
+        self.denied(lambda:self.get_ui("/",headers={"Host":"wrong.invalid"}))
+        for path in ("/register/options","/read/finish","/browser-lab.mjs?x=1","/browser_auth_lab.py"):
+            with self.assertRaises(HTTPError) as e: self.get_ui(path)
+            self.assertEqual(e.exception.code,405)
 if __name__=="__main__": unittest.main()

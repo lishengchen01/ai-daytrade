@@ -9,6 +9,7 @@ import ssl
 import threading
 import time
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+from pathlib import Path
 from webauthn import (generate_registration_options,verify_registration_response,
     generate_authentication_options,verify_authentication_response,options_to_json)
 from webauthn.helpers.structs import (AuthenticatorSelectionCriteria,
@@ -16,6 +17,10 @@ from webauthn.helpers.structs import (AuthenticatorSelectionCriteria,
 
 DIRECTIONS=("all","long","short")
 MAX_BODY=32768
+ASSETS=Path(__file__).resolve().parent
+UI_ROUTES={"/":("browser_lab.html","text/html; charset=utf-8"),
+           "/browser-lab.mjs":("browser_lab.mjs","text/javascript; charset=utf-8"),
+           "/browser-lab.css":("browser_lab.css","text/css; charset=utf-8")}
 class Blocked(Exception): pass
 def equal(a,b):
     return isinstance(a,bytes) and isinstance(b,bytes) and hmac.compare_digest(a,b)
@@ -115,14 +120,32 @@ def make_browser_lab(access,*,server_cert,server_key,test_ca):
             self.request.settimeout(4); super().setup()
         def log_message(self,*_): pass
         def reply(self,status,obj):
-            data=json.dumps(obj).encode()
+            self.send_bytes(status,json.dumps(obj).encode(),"application/json")
+        def send_bytes(self,status,data,mime):
             self.send_response(status)
-            for k,v in (("Content-Type","application/json"),("Cache-Control","no-store, private"),
+            for k,v in (("Content-Type",mime),("Cache-Control","no-store, private"),
                         ("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),
-                        ("Content-Security-Policy","default-src 'none'; frame-ancestors 'none'"),
+                        ("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
                         ("Content-Length",str(len(data)))): self.send_header(k,v)
             self.end_headers(); self.wfile.write(data)
-        def do_GET(self): self.reply(405,{"error":"post_only"})
+        def do_GET(self):
+            try:
+                host="127.0.0.1:"+str(self.server.server_port)
+                if self.headers.get_all("Host")!=[host] or self.headers.get("Origin") not in (None,"https://"+host):
+                    raise Blocked()
+                site=self.headers.get("Sec-Fetch-Site")
+                if site not in (None,"none","same-origin"): raise Blocked()
+                if self.path not in UI_ROUTES:
+                    return self.reply(405,{"error":"post_only"})
+                der=self.connection.getpeercert(binary_form=True)
+                if not der: raise Blocked()
+                with access.lock:
+                    access.check(hashlib.sha256(der).digest())
+                    name,mime=UI_ROUTES[self.path]
+                    data=(ASSETS/name).read_bytes()
+                    if len(data)>65536: raise Blocked()
+            except Exception: return self.reply(403,{"error":"blocked"})
+            self.send_bytes(200,data,mime)
         def do_POST(self):
             try:
                 host="127.0.0.1:"+str(self.server.server_port)
