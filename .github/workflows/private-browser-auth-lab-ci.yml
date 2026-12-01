@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'v109/integration_lab/browser_auth_lab.py'
+      - 'v109/integration_lab/issuance_lab.py'
+      - 'v109/integration_lab/test_issuance_lab.py'
       - 'v109/integration_lab/browser_lab*'
       - 'v109/integration_lab/test_browser_lab.mjs'
       - 'v109/integration_lab/test_browser_auth_lab.py'
@@ -22,6 +24,6 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install 'webauthn==3.0.1'
-      - run: python -m unittest v109.integration_lab.test_browser_auth_lab -v
+      - run: python -m unittest v109.integration_lab.test_browser_auth_lab v109.integration_lab.test_issuance_lab -v
 
       - run: node --test v109/integration_lab/test_browser_lab.mjs
