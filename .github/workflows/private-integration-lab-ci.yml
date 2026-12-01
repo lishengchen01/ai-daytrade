@@ -19,5 +19,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python -m unittest v108.test_private_candidate_buffer v109.integration_lab.test_server -v
+      - run: python -m unittest v108.test_private_candidate_buffer v109.integration_lab.test_server v109.integration_lab.test_risk_preview -v
       - run: node --test v109/integration_lab/test_client.mjs
