@@ -94,3 +94,63 @@ def authorized(root, supplied, fingerprint, owner_matches):
     return (hmac.compare_digest(token, supplied)
             and hmac.compare_digest(expected, fingerprint)
             and owner_matches(root, expected))
+
+
+def local_signal_diagnosis(root=ROOT, now=None):
+    """Local-only read-only aggregate diagnostic, never a trade recommendation.
+
+    Does not query Fugle, read credentials or subscriptions, deliver anything,
+    expose a new route, or infer handset delivery from provider acceptance.
+    """
+    now = now or datetime.now(TW)
+    scan = read_small(Path(root) / "shadow-v108-status.json")
+    stamp, age = timestamp(scan.get("checked_at"), now)
+    state = scan.get("status")
+    fresh = (scan.get("version") == "V1.08.2-shadow"
+             and isinstance(state, str) and state in SCANNER_STATES
+             and age is not None and age <= MAX_AGE)
+    out = {"checked_at": stamp if fresh else None,
+           "state": "scanner_unverified", "handset_delivery": "unverified"}
+    if not fresh:
+        return out
+    if state in ("outside_session", "outside_market"):
+        out["state"] = "outside_session"
+        return out
+    if state != "completed":
+        out["state"] = "scan_not_completed"
+        return out
+    qualified, ready, attempted, accepted = (count(scan.get(k)) for k in
+        ("qualified_count", "push_ready_count", "attempted_alerts", "notifications_sent"))
+    requests = count(scan.get("requests"))
+    if (None in (qualified, ready, attempted, accepted, requests)
+            or accepted > attempted or attempted > ready or ready > qualified):
+        out["state"] = "aggregate_unverified"
+        return out
+    out.update(requests=requests, qualified=qualified, push_ready=ready,
+               attempted=attempted, provider_accepted=accepted)
+    if not requests:
+        out["state"] = "no_market_requests"
+    elif qualified == 0:
+        # No candidates in this reported round; not proof of complete universe
+        # coverage, valid market data or a strategy with positive expectancy.
+        out["state"] = "no_reported_candidates"
+    elif ready == 0:
+        out["state"] = "no_push_ready_candidates"
+    elif scan.get("push_mode") == "SHADOW_DISABLED":
+        out["state"] = "private_push_not_enabled"
+    elif scan.get("push_mode") != "LOCAL_PRIVATE_ENABLED":
+        out["state"] = "private_push_unverified"
+    elif attempted == 0:
+        # Could be freshness, deduplication, revocation or another local gate.
+        out["state"] = "no_attempt_reason_unverified"
+    elif accepted == 0:
+        out["state"] = "attempted_no_provider_acceptance"
+    elif accepted < attempted:
+        out["state"] = "partial_provider_acceptance"
+    else:
+        out["state"] = "provider_accepted_not_handset_verified"
+    return out
+
+
+if __name__ == "__main__":
+    print(json.dumps(local_signal_diagnosis(), ensure_ascii=False, indent=2))
