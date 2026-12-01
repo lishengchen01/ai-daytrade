@@ -25,7 +25,12 @@ def identity(path):
 _ACL_COMMAND = r"""
 $ErrorActionPreference='Stop'
 try {
-    $acl = Get-Acl -LiteralPath $env:DT_CONTENT_FIXTURE -ErrorAction Stop
+    # A PowerShell 7 parent can pass an incompatible module search path to
+    # Windows PowerShell 5.1. Load the Windows inbox security module by its
+    # own installation path, not an inherited or user-controlled module path.
+    $module = [System.IO.Path]::Combine($PSHOME, 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
+    Import-Module -Name $module -ErrorAction Stop
+    $acl = Microsoft.PowerShell.Security\Get-Acl -LiteralPath $env:DT_CONTENT_FIXTURE -ErrorAction Stop
     $acl.Sddl
 } catch {
     $parts = @($_.Exception.GetType().FullName, [string]$_.CategoryInfo.Category, [string]$_.FullyQualifiedErrorId)
