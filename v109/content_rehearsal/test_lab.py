@@ -1,6 +1,7 @@
 import os
+import subprocess
 import unittest
-from v109.content_rehearsal.lab import Lab,OLD,NEW,identity,security
+from v109.content_rehearsal.lab import Lab,OLD,NEW,identity,security,_checked_sddl
 
 class ContentTests(unittest.TestCase):
     def lab(self):
@@ -39,4 +40,26 @@ class ContentTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):x.recover()
         for k in ("alpha.txt","gamma.txt"):self.assertEqual((x.root/k).read_bytes(),OLD[k])
         self.assertEqual(p.read_bytes(),b"unexpected")
+class AclDiagnosticTests(unittest.TestCase):
+    def test_structured_error_retained(self):
+        r=subprocess.CompletedProcess([],1,"","DT_ACL_ERROR:System.UnauthorizedAccessException|PermissionDenied|GetAclError,Microsoft.PowerShell.Commands.GetAclCommand\n")
+        with self.assertRaisesRegex(RuntimeError,"PermissionDenied"):
+            _checked_sddl(r)
+    def test_unstructured_stderr_redacted(self):
+        r=subprocess.CompletedProcess([],1,"","private-path-or-data")
+        with self.assertRaises(RuntimeError) as ctx:
+            _checked_sddl(r)
+        self.assertIn("unclassified",str(ctx.exception))
+        self.assertNotIn("private-path-or-data",str(ctx.exception))
+    def test_failure_never_accepts_sddl(self):
+        r=subprocess.CompletedProcess([],1,"O:SYG:SYD:(A;;FA;;;SY)","")
+        with self.assertRaises(RuntimeError):
+            _checked_sddl(r)
+    def test_success_preserves_exact_sddl(self):
+        value="O:SYG:SYD:AI(A;;FA;;;SY)"
+        self.assertEqual(_checked_sddl(subprocess.CompletedProcess([],0,value+"\n","")),value)
+    def test_missing_sddl_blocks(self):
+        with self.assertRaises(RuntimeError):
+            _checked_sddl(subprocess.CompletedProcess([],0,"",""))
+
 if __name__=="__main__":unittest.main()
