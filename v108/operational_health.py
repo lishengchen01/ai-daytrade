@@ -128,6 +128,14 @@ def local_signal_diagnosis(root=ROOT, now=None):
         return out
     out.update(requests=requests, qualified=qualified, push_ready=ready,
                attempted=attempted, provider_accepted=accepted)
+    extra = {k: count(scan.get(k)) for k in
+             ("push_expired_before_send", "push_duplicate_reservation",
+              "push_owner_check_interrupted", "push_provider_no_acceptance")}
+    if all(v is not None for v in extra.values()):
+        expired, duplicate, interrupted, rejected = extra.values()
+        if (expired + duplicate + attempted <= ready and interrupted <= 1
+                and rejected <= attempted and rejected == attempted - accepted):
+            out["push_diagnostics"] = extra
     if not requests:
         out["state"] = "no_market_requests"
     elif qualified == 0:
