@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import stat
 import subprocess
 import tempfile
@@ -19,16 +20,50 @@ def identity(path):
         raise RuntimeError("file identity unavailable")
     return (s.st_dev,s.st_ino)
 
+# Only structured error metadata may enter public CI logs, not paths,
+# usernames, raw stderr or security descriptor values.
+_ACL_COMMAND = r"""
+$ErrorActionPreference='Stop'
+try {
+    $acl = Get-Acl -LiteralPath $env:DT_CONTENT_FIXTURE -ErrorAction Stop
+    $acl.Sddl
+} catch {
+    $parts = @($_.Exception.GetType().FullName, [string]$_.CategoryInfo.Category, [string]$_.FullyQualifiedErrorId)
+    $safe = foreach ($part in $parts) {
+        if ($part -cmatch '^[A-Za-z0-9_.+,]{1,200}$') { $part } else { 'REDACTED' }
+    }
+    [Console]::Error.WriteLine('DT_ACL_ERROR:' + ($safe -join '|'))
+    exit 1
+}
+"""
+
+def _checked_sddl(result):
+    if result.returncode:
+        match = re.fullmatch(
+            r"DT_ACL_ERROR:([A-Za-z0-9_.+,]{1,200})\|([A-Za-z0-9_.+,]{1,200})\|([A-Za-z0-9_.+,]{1,200})",
+            result.stderr.strip())
+        detail = "unclassified PowerShell failure"
+        if match:
+            detail = "type={} category={} error_id={}".format(*match.groups())
+        raise RuntimeError(f"Get-Acl failed (exit {result.returncode}): {detail}")
+    v=result.stdout.strip()
+    if not v.startswith("O:") or "D:" not in v:
+        raise RuntimeError("SDDL unavailable")
+    return v
+
 def security(path):
     if os.name=="nt":
         ps=Path(os.environ["SystemRoot"])/"System32"/"WindowsPowerShell"/"v1.0"/"powershell.exe"
         env=dict(os.environ,DT_CONTENT_FIXTURE=str(path))
-        r=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",
-          "$ErrorActionPreference='Stop'; (Get-Acl -LiteralPath $env:DT_CONTENT_FIXTURE).Sddl"],
-          env=env,capture_output=True,text=True,timeout=15,check=True)
-        v=r.stdout.strip()
-        if not v.startswith("O:") or "D:" not in v:raise RuntimeError("SDDL unavailable")
-        return v
+        try:
+            r=subprocess.run([str(ps),"-NoProfile","-NonInteractive","-Command",
+              _ACL_COMMAND], env=env,capture_output=True,text=True,
+              errors="replace",timeout=15,check=False)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("Get-Acl timed out") from None
+        except OSError as exc:
+            raise RuntimeError(f"Get-Acl process launch failed (errno={exc.errno})") from None
+        return _checked_sddl(r)
     return path.stat().st_mode # POSIX regression only, not Windows ACL proof
 
 class Lab:
