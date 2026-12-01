@@ -106,7 +106,7 @@ def _locked(root):
     p=root/LOCK
     before=identity(p)
     with p.open("r+b") as f:
-        if _fd_identity(f)!=before or f.read(2)!=b"L":
+        if _fd_identity(f)!=before:
             raise RuntimeError("invalid lock fixture")
         f.seek(0)
         try:
@@ -119,8 +119,8 @@ def _locked(root):
         except OSError:
             raise RuntimeError("lab lock unavailable") from None
         try:
-            if identity(p)!=before:
-                raise RuntimeError("lock identity changed")
+            if identity(p)!=before or f.read(2)!=b"L":
+                raise RuntimeError("lock identity or fixture changed")
             yield before
         finally:
             f.seek(0)
