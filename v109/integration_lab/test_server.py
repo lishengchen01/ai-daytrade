@@ -1,0 +1,58 @@
+import unittest, threading, json
+from urllib.request import urlopen, Request
+from urllib.error import HTTPError
+from v109.integration_lab.server import make_server
+
+class LabHTTP(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.s,cls.token=make_server()
+        cls.t=threading.Thread(target=cls.s.serve_forever,daemon=True);cls.t.start()
+        cls.url="http://127.0.0.1:"+str(cls.s.server_port)
+    @classmethod
+    def tearDownClass(cls):
+        cls.s.shutdown();cls.s.server_close();cls.t.join()
+    def req(self,path,token=None,**kw):
+        headers=kw.pop("headers",{})
+        if token is not None: headers["X-Lab-Token"]=token
+        return urlopen(Request(self.url+path,headers=headers,**kw),timeout=3)
+    def read(self,d="all",s="qualified"):
+        with self.req("/api/lab/candidates?direction="+d+"&scenario="+s,self.token) as r:
+            self.assertEqual(r.headers["Cache-Control"],"no-store")
+            return json.load(r)
+    def test_fixture_and_blocked_plan(self):
+        v=self.read()
+        self.assertEqual(v["mode"],"synthetic-only")
+        self.assertEqual(v["status"],"qualified_read_only")
+        self.assertEqual(v["approved_lots"],0);self.assertFalse(v["order_allowed"])
+        self.assertEqual(v["plan_status"],"not_connected")
+        self.assertEqual(len(v["candidates"]),1)
+        self.assertNotIn("price",v["candidates"][0])
+    def test_direction(self):
+        self.assertEqual(self.read("short")["status"],"no_candidates")
+        self.assertEqual(self.read("long")["status"],"qualified_read_only")
+    def test_states(self):
+        for scenario,status in dict(empty="no_candidates",expired="scan_stale",data_blocked="data_blocked",scan_unavailable="scan_unavailable",outside="outside_or_unverified_session",authorization_blocked="authorization_blocked").items():
+            with self.subTest(scenario=scenario):
+                v=self.read(s=scenario);self.assertEqual(v["status"],status);self.assertEqual(v["candidates"],[])
+    def test_auth(self):
+        for token in (None,"bad"):
+            with self.assertRaises(HTTPError) as e:self.req("/api/lab/candidates?direction=all&scenario=qualified",token)
+            self.assertEqual(e.exception.code,403)
+    def test_origin(self):
+        with self.assertRaises(HTTPError) as e:self.req("/api/lab/candidates?direction=all&scenario=qualified",self.token,headers={"Origin":"https://example.invalid"})
+        self.assertEqual(e.exception.code,403)
+    def test_query(self):
+        for q in ("direction=bad&scenario=qualified","direction=all&scenario=qualified&owner_verified=true","direction=all&direction=long&scenario=qualified"):
+            with self.assertRaises(HTTPError) as e:self.req("/api/lab/candidates?"+q,self.token)
+            self.assertEqual(e.exception.code,400)
+    def test_read_only(self):
+        with self.assertRaises(HTTPError) as e:self.req("/api/lab/candidates",self.token,data=b"{}",method="POST")
+        self.assertEqual(e.exception.code,405)
+    def test_html(self):
+        with self.req("/") as r:
+            body=r.read().decode();self.assertIn("合成整合實驗",body);self.assertIn("plan-preview",body)
+    def test_host(self):
+        with self.assertRaises(HTTPError) as e:self.req("/",headers={"Host":"example.invalid"})
+        self.assertEqual(e.exception.code,403)
+if __name__=="__main__":unittest.main()

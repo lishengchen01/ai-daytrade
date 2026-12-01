@@ -1,0 +1,23 @@
+name: Private frontend backend synthetic integration
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/**'
+      - 'v108/private_candidate_buffer.py'
+      - '.github/workflows/private-integration-lab-ci.yml'
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m unittest v108.test_private_candidate_buffer v109.integration_lab.test_server -v
+      - run: node --test v109/integration_lab/test_client.mjs

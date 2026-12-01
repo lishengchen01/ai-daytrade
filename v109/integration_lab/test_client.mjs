@@ -1,0 +1,48 @@
+import {test,before,after} from "node:test";
+import assert from "node:assert/strict";
+import {spawn} from "node:child_process";
+import {createInterface} from "node:readline";
+import {once} from "node:events";
+import {validate,mount} from "./client.mjs";
+let proc, cfg;
+before(async()=>{
+ proc=spawn(process.env.PYTHON||"python",["-m","v109.integration_lab.server"],{stdio:["ignore","pipe","inherit"]});
+ const rl=createInterface({input:proc.stdout});
+ try{cfg=JSON.parse(await Promise.race([once(rl,"line").then(a=>a[0]),once(proc,"exit").then(()=>{throw Error("lab exited")}),new Promise((_,reject)=>{const t=setTimeout(()=>reject(Error("lab startup timeout")),5000);t.unref();})]));}finally{rl.close();}
+});
+after(async()=>{if(proc&&proc.exitCode===null){proc.kill();await once(proc,"exit");}});
+const query=(d="all",s="qualified")=>fetch(cfg.url+"/api/lab/candidates?direction="+d+"&scenario="+s,{headers:{"X-Lab-Token":cfg.lab_token}});
+test("HTTP -> JS parser",async()=>{const r=await query();const v=validate(await r.json(),"all");assert.equal(v.items.length,1);assert.equal(v.items[0].remaining,80000);});
+test("reject injected approved lots",async()=>{const x=await (await query()).json();x.approved_lots=1;assert.throws(()=>validate(x,"all"));});
+test("reject renewed expiry",async()=>{const x=await (await query()).json();x.candidates[0].expiresAt="2026-11-30T10:10:00+08:00";assert.throws(()=>validate(x,"all"));});
+test("reject direction mismatch",async()=>{const x=await (await query()).json();assert.throws(()=>validate(x,"short"));});
+test("blocked states have no candidate",async()=>{for(const s of ["empty","expired","data_blocked","scan_unavailable","outside","authorization_blocked"]){assert.equal(validate(await (await query("all",s)).json(),"all").items.length,0);}});
+function fakeDoc(){
+ const nodes={};
+ for(const id of ["lab-token","trade-direction","scenario","status","candidates","plan-status","order-status","trade-scan"]){
+  nodes[id]={value:"",textContent:"",children:[],listeners:{},replaceChildren(){this.children=[];},append(x){this.children.push(x);},addEventListener(k,f){this.listeners[k]=f;}};
+ }
+ nodes["lab-token"].value=cfg.lab_token;nodes["trade-direction"].value="all";nodes.scenario.value="qualified";
+ return {nodes,getElementById:id=>nodes[id],createElement:()=>({textContent:""})};
+}
+test("UI click -> HTTP -> candidate -> expiry clears",async()=>{
+ const doc=fakeDoc();let callback;
+ const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,(fn)=>{callback=fn;return 1;},()=>{});
+ await read();
+ assert.equal(doc.nodes.candidates.children.length,1);
+ assert.match(doc.nodes.candidates.children[0].textContent,/合成.*0 張/);
+ assert.match(doc.nodes["order-status"].textContent,/禁止/);
+ callback();assert.equal(doc.nodes.candidates.children.length,0);assert.equal(doc.nodes.status.textContent,"訊號過期");
+});
+test("failed auth clears previous UI",async()=>{
+ const doc=fakeDoc();const {read}=mount(doc,(path,opt)=>fetch(cfg.url+path,opt),()=>100,()=>1,()=>{});
+ await read();doc.nodes["lab-token"].value="wrong";await read();
+ assert.equal(doc.nodes.candidates.children.length,0);assert.match(doc.nodes.status.textContent,/失敗/);
+});
+test("late result after direction change cannot render",async()=>{
+ const doc=fakeDoc();let unblock;
+ const gate=new Promise(r=>unblock=r);
+ const {read}=mount(doc,async(path,opt)=>{const res=await fetch(cfg.url+path,opt);await gate;return res;},()=>100,()=>1,()=>{});
+ const pending=read();doc.nodes["trade-direction"].value="short";doc.nodes["trade-direction"].listeners.change();unblock();await pending;
+ assert.equal(doc.nodes.candidates.children.length,0);
+});
