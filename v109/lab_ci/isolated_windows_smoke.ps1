@@ -55,7 +55,10 @@ os.replace(tmp, root/"reply.json")
             Start-Sleep -Milliseconds 250
             if((Test-Path -LiteralPath $reply) -and (Get-ScheduledTask -TaskName $name -TaskPath '\').State -eq 'Ready'){
                 $v=Get-Content -LiteralPath $reply -Raw|ConvertFrom-Json
-                if($v.nonce -ne $script:nonce -or $v.admin -ne $false -or $v.status -ne $expected){throw 'FRESH LIMITED PROBE MISMATCH'}
+                if($v.nonce -ne $script:nonce){throw 'FRESH NONCE MISMATCH'}
+                if($v.admin -isnot [bool]){throw 'INVALID TOKEN PROBE TYPE'}
+                if($v.admin){throw 'RUNNER CHILD TOKEN IS ADMIN; OWNER LIMITED ACCEPTANCE BLOCKED'}
+                if($v.status -ne $expected){throw ('FIXTURE READ STATUS MISMATCH: expected '+$expected)}
                 if($expected -eq 'read' -and $v.sha256 -ne $hash){throw 'FIXTURE HASH MISMATCH'}
                 if($expected -eq 'permission_denied' -and $null -ne $v.sha256){throw 'DENIED PROBE HASH UNEXPECTED'}
                 if((Get-ScheduledTaskInfo -TaskName $name -TaskPath '\').LastTaskResult -ne 0){throw 'TASK EXIT NONZERO'}
