@@ -1,7 +1,12 @@
 import os
 import subprocess
+import sys
+import tempfile
+from pathlib import Path
 import unittest
 from v109.content_rehearsal.lab import Lab,OLD,NEW,identity,security,_checked_sddl
+
+from v109.content_rehearsal.durable import prepare,session,JOURNAL
 
 class ContentTests(unittest.TestCase):
     def lab(self):
@@ -61,5 +66,96 @@ class AclDiagnosticTests(unittest.TestCase):
     def test_missing_sddl_blocks(self):
         with self.assertRaises(RuntimeError):
             _checked_sddl(subprocess.CompletedProcess([],0,"",""))
+
+class DurableContentTests(unittest.TestCase):
+    def child(self,root,action,point=None):
+        code = (
+            "import sys\n"
+            "from v109.content_rehearsal.durable import session\n"
+            "try:\n"
+            "    with session(sys.argv[1]) as lab:\n"
+            "        if sys.argv[2]=='crash': lab.install(int(sys.argv[3]))\n"
+            "        elif sys.argv[2]=='recover': lab.recover()\n"
+            "except RuntimeError as exc:\n"
+            "    if str(exc)=='lab lock unavailable': sys.exit(74)\n"
+            "    raise\n"
+        )
+        return subprocess.run([sys.executable,"-B","-c",code,str(root),action,str(point)],
+                              capture_output=True,timeout=120)
+
+    def baseline(self,root):
+        return {k:(identity(root/k),security(root/k)) for k in OLD}
+
+    def assert_original(self,root,baseline):
+        for k,v in OLD.items():
+            self.assertEqual((root/k).read_bytes(),v)
+            self.assertEqual((identity(root/k),security(root/k)),baseline[k])
+
+    def test_actual_process_crash_then_new_process_recovery(self):
+        for point in range(3):
+            with self.subTest(point=point),prepare() as root:
+                before=self.baseline(root)
+                result=self.child(root,"crash",point)
+                self.assertEqual(result.returncode,73,"child did not reach partial-write crash")
+                self.assertNotEqual((root/list(OLD)[point]).read_bytes(),OLD[list(OLD)[point]])
+                result=self.child(root,"recover")
+                self.assertEqual(result.returncode,0,"new recovery child failed")
+                self.assert_original(root,before)
+                self.assertEqual(self.child(root,"recover").returncode,0)
+                self.assert_original(root,before)
+
+    def test_cross_process_lock_contention_and_release(self):
+        with prepare() as root:
+            before=self.baseline(root)
+            with session(root):
+                self.assertEqual(self.child(root,"recover").returncode,74)
+            self.assertEqual(self.child(root,"recover").returncode,0)
+            self.assert_original(root,before)
+
+    def test_new_session_after_complete_install_restores(self):
+        with prepare() as root:
+            before=self.baseline(root)
+            with session(root) as lab:
+                self.assertEqual(lab.install(),"candidate_content_verified")
+            self.assertEqual(self.child(root,"recover").returncode,0)
+            self.assert_original(root,before)
+
+    def test_corrupt_journal_blocks_before_mutation(self):
+        with prepare() as root:
+            with session(root) as lab:
+                lab.install()
+            (root/JOURNAL).write_text("{}")
+            with self.assertRaisesRegex(RuntimeError,"invalid journal"):
+                with session(root): pass
+            for k,v in NEW.items():
+                self.assertEqual((root/k).read_bytes(),v)
+
+    def test_new_session_recovery_continues_after_replaced_fixture(self):
+        with prepare() as root:
+            with session(root) as lab:
+                lab.install()
+            p=root/"beta.txt"
+            q=root/"replacement.txt"
+            q.write_bytes(b"unexpected")
+            os.replace(q,p)
+            with session(root) as lab:
+                with self.assertRaisesRegex(RuntimeError,"recovery incomplete"):
+                    lab.recover()
+            self.assertEqual(p.read_bytes(),b"unexpected")
+            for k in ("alpha.txt","gamma.txt"):
+                self.assertEqual((root/k).read_bytes(),OLD[k])
+
+    def test_closed_session_rejects_write(self):
+        with prepare() as root:
+            with session(root) as lab: pass
+            with self.assertRaisesRegex(RuntimeError,"session closed"):
+                lab.install()
+            for k,v in OLD.items():
+                self.assertEqual((root/k).read_bytes(),v)
+
+    def test_nonlab_root_rejected(self):
+        with tempfile.TemporaryDirectory() as root:
+            with self.assertRaisesRegex(RuntimeError,"not an isolated temp root"):
+                with session(Path(root).resolve()): pass
 
 if __name__=="__main__":unittest.main()
