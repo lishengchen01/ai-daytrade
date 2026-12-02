@@ -53,6 +53,7 @@ export function serialize(c,kind){
 export function mount({doc,win,creds,fetcher,clock=()=>performance.now()}){
  const by=id=>doc.getElementById(id),reg=by("register"),read=by("read"),direction=by("direction"),status=by("status");
  let generation=0,controller=null,timer=null;
+ const selection=by("selection");
  const enabled=win.isSecureContext===true&&win.location.protocol==="https:"&&win.location.hostname==="127.0.0.1"&&
    typeof creds?.create==="function"&&typeof creds?.get==="function"&&typeof win.AbortController==="function";
  function clear(message){
@@ -60,6 +61,7 @@ export function mount({doc,win,creds,fetcher,clock=()=>performance.now()}){
   if(controller){controller.abort();controller=null;}
   if(timer!==null){win.clearTimeout(timer);timer=null;}
   status.textContent=message;
+  if(selection)selection.textContent="";
   reg.disabled=read.disabled=!enabled||doc.visibilityState!=="visible";
  }
  function current(g,signal,start){
@@ -95,9 +97,31 @@ export function mount({doc,win,creds,fetcher,clock=()=>performance.now()}){
     if(result?.mode!=="synthetic-only"||result.status!=="fixture_registered"||Object.keys(result).length!==2)throw Error("unexpected result");
     clear("合成憑證已註冊；尚非本人 iPhone 註冊");
    }else{
-    if(result?.mode!=="synthetic-only"||result.status!=="not_connected"||result.approved_lots!==0||result.order_allowed!==false||
-       !Array.isArray(result.candidates)||result.candidates.length!==0||Object.keys(result).length!==5)throw Error("unexpected data");
-    clear("合成雙重驗證通過；正式資料未接通，0 張");
+    if(result?.mode!=="synthetic-only"||result.approved_lots!==0||result.order_allowed!==false||
+       !Array.isArray(result.candidates))throw Error("unexpected data");
+    if(result.status==="not_connected"&&Object.keys(result).length===5&&result.candidates.length===0){
+     clear("合成雙重驗證通過；正式資料未接通，0 張");
+    }else{
+     const states={no_candidates:"合成掃描完成：無候選",scan_stale:"合成訊號已過期",scan_unavailable:"合成掃描未完成",
+       data_blocked:"合成資料健康檢查未通過",outside_or_unverified_session:"合成交易時段未確認",
+       authorization_blocked:"合成授權未確認",clock_invalid:"合成時鐘異常",retention_timer_failed:"合成保留計時失敗"};
+     if(Object.keys(result).length!==6||!Number.isInteger(result.remaining_ms)||result.remaining_ms<0||result.remaining_ms>90000)throw Error("unexpected data");
+     if(result.status==="qualified_read_only"){
+      const labels={fixture_long:"合成多方候選（非交易訊號）",fixture_short:"合成空方候選（非交易訊號）"};
+      const rows=result.candidates;
+      if(!selection||rows.length<1||rows.length>2||new Set(rows).size!==rows.length||
+         rows.some(x=>!Object.hasOwn(labels,x)||(d==="long"&&x!=="fixture_long")||(d==="short"&&x!=="fixture_short")))throw Error("unexpected fixture");
+      const ttl=result.remaining_ms-(clock()-start);
+      if(!Number.isFinite(ttl)||ttl<=0){clear("合成訊號已過期");return;}
+      clear("合成智慧選股驗證成功；0 張");
+      selection.textContent=rows.map(x=>labels[x]).join("；");
+      const currentGeneration=generation;
+      timer=win.setTimeout(()=>{if(currentGeneration===generation)clear("合成訊號已過期");},ttl);
+     }else{
+      if(!Object.hasOwn(states,result.status)||result.candidates.length!==0||result.remaining_ms!==0)throw Error("unexpected state");
+      clear(states[result.status]);
+     }
+    }
    }
   }catch{if(g===generation)clear("驗證失敗或取消；不提供資料");}
  }

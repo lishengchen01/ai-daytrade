@@ -11,7 +11,7 @@ const response=x=>({ok:true,json:async()=>x});
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 function env({get=async()=>credential,create=async()=>credential,fetcher,secure=true}={}){
  const events=()=>({events:{},addEventListener(k,f){this.events[k]=f;},fire(k){return this.events[k]?.();}});
- const els=Object.fromEntries(["register","read","direction","status"].map(k=>[k,{...events(),value:"all",disabled:true,textContent:""}]));
+ const els=Object.fromEntries(["register","read","direction","status","selection"].map(k=>[k,{...events(),value:"all",disabled:true,textContent:""}]));
  const doc={...events(),visibilityState:"visible",getElementById:k=>els[k]};
  const timers=new Map();let id=0,t=0;const win={...events(),isSecureContext:secure,location:{protocol:"https:",hostname:"127.0.0.1"},AbortController,
  setTimeout(fn){timers.set(++id,fn);return id;},clearTimeout(i){timers.delete(i);}};
@@ -73,4 +73,25 @@ test("abort timeout clears and suppresses late success",async()=>{
  const d=deferred(),x=env({get:()=>d.promise});const work=x.m.run("read");await new Promise(r=>setImmediate(r));
  x.advance(60000);for(const fn of x.timers.values())fn();d.resolve(credential);await work;
  assert.equal(x.calls.length,1);assert.match(x.els.status.textContent,/逾時/);
+});
+
+test("fixed fixture results clear on direction change and timeout",async()=>{
+ const x=env({fetcher:async p=>response(p.endsWith("/options")?assertion:{...result,status:"qualified_read_only",candidates:["fixture_long"],remaining_ms:80000})});
+ await x.m.run("read");assert.match(x.els.selection.textContent,/合成多方/);
+ x.els.direction.fire("change");assert.equal(x.els.selection.textContent,"");
+ await x.m.run("read");for(const fn of x.timers.values())fn();
+ assert.equal(x.els.selection.textContent,"");
+});
+test("selection refuses real symbol and wrong direction",async()=>{
+ for(const candidates of [["2330"],["fixture_short"]]){
+  const x=env({fetcher:async p=>response(p.endsWith("/options")?assertion:{...result,status:"qualified_read_only",candidates,remaining_ms:80000})});
+  x.els.direction.value="long";await x.m.run("read");
+  assert.equal(x.els.selection.textContent,"");assert.match(x.els.status.textContent,/失敗/);
+ }
+});
+test("no candidates is distinct from data unavailable",async()=>{
+ for(const status of ["no_candidates","scan_unavailable"]){
+  const x=env({fetcher:async p=>response(p.endsWith("/options")?assertion:{...result,status,remaining_ms:0})});
+  await x.m.run("read");assert.match(x.els.status.textContent,status==="no_candidates"?/無候選/:/未完成/);
+ }
 });
