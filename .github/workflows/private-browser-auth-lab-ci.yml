@@ -4,6 +4,8 @@ on:
     paths:
       - 'v109/integration_lab/browser_auth_lab.py'
       - 'v109/integration_lab/selection_browser_lab.py'
+      - 'v109/integration_lab/issued_selection_lab.py'
+      - 'v109/integration_lab/test_issued_selection_lab.py'
       - 'v109/integration_lab/retention_gate.py'
       - 'v109/integration_lab/test_retention_gate.py'
       - 'v109/integration_lab/test_selection_browser_lab.py'
@@ -32,6 +34,6 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install 'webauthn==3.0.1'
-      - run: python -m unittest v109.integration_lab.test_browser_auth_lab v109.integration_lab.test_issuance_lab v109.integration_lab.test_persistent_issuance_lab v109.integration_lab.test_wire_issuance_lab v109.integration_lab.test_selection_browser_lab v109.integration_lab.test_retention_gate -v
+      - run: python -m unittest v109.integration_lab.test_browser_auth_lab v109.integration_lab.test_issuance_lab v109.integration_lab.test_persistent_issuance_lab v109.integration_lab.test_wire_issuance_lab v109.integration_lab.test_selection_browser_lab v109.integration_lab.test_retention_gate v109.integration_lab.test_issued_selection_lab -v
 
       - run: node --test v109/integration_lab/test_browser_lab.mjs
