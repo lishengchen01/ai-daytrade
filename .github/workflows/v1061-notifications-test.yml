@@ -44,9 +44,9 @@ jobs:
           }
           const scripts=[...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*>/g)].map(m=>m[1]);
           assert.deepStrictEqual(scripts,['notifier-v1061.js','push-v1071.js']);
-          assert(/<button id="trade-scan"[^>]*disabled>/.test(html),'unconnected scan must be disabled');
+          assert(!/id="(?:trade-scan|trade-direction|intraday-selection)"/.test(html),'manual scan controls must be absent');
           assert(!html.includes('plan-preview-content'),'no synthetic trading plan on homepage');
-          assert(html.includes('無法從本頁取得即時選股結果'),'explicit unavailable state');
+          assert(html.includes('自動通知，不需手動選股') && html.includes('公開首頁不顯示私人掃描器即時狀態'),'automatic notification explanation and no false live status');
           assert(html.includes('<script src="notifier-v1061.js"></script>'));
           assert(sw.includes("'./notifier-v1061.js'") && /const C=\x27daytrade-v[0-9]+\x27/.test(sw));
           assert(sw.includes("addEventListener('push'") && sw.includes("addEventListener('notificationclick'"));
