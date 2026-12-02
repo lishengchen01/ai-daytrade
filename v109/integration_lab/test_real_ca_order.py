@@ -161,7 +161,13 @@ class RealCAOrderTests(unittest.TestCase):
         self.assertTrue(rejected.get("error",{}).get("type","").endswith("badAttestationStatement"))
         code,_,body=self.signed(order["authorizations"][0],None)
         self.assertEqual(code,200)
-        self.assertEqual(json.loads(body)["status"],"invalid")
+        persisted=json.loads(body)
+        # v0.30.2 Authorization.UpdateStatus leaves authz pending unless
+        # a challenge becomes valid or the authorization expires.
+        self.assertEqual(persisted["status"],"pending")
+        self.assertEqual(len(persisted["challenges"]),1)
+        self.assertEqual(persisted["challenges"][0]["status"],"invalid")
+        self.assertTrue(persisted["challenges"][0].get("error",{}).get("type","").endswith("badAttestationStatement"))
         key=ec.generate_private_key(ec.SECP256R1())
         csr=x509.CertificateSigningRequestBuilder().subject_name(name("fixture-owner-device")).sign(key,hashes.SHA256())
         code,_,body=self.signed(order["finalize"],{"csr":b64(csr.public_bytes(serialization.Encoding.DER))})
@@ -170,7 +176,7 @@ class RealCAOrderTests(unittest.TestCase):
         code,_,body=self.signed(order_url,None)
         self.assertEqual(code,200)
         final=json.loads(body)
-        self.assertEqual(final["status"],"invalid")
+        self.assertEqual(final["status"],"pending")
         self.assertFalse(final.get("certificate"))
 
     def test_empty_apple_attestation_is_rejected(self):

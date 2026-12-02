@@ -1,0 +1,30 @@
+name: Mandatory Apple freshness isolated CA candidate
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/strict_apple_nonce_ci.py'
+      - 'v109/integration_lab/test_real_ca_order.py'
+      - '.github/workflows/strict-apple-nonce-ci.yml'
+permissions:
+  contents: read
+jobs:
+  strict-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libpcsclite-dev
+      - run: python -m pip install 'webauthn==3.0.1'
+      - name: Review source pin, build isolated patched daemon and exercise rejection
+        env:
+          GOTOOLCHAIN: local
+          GOSUMDB: sum.golang.org
+          GOPROXY: https://proxy.golang.org
+        run: python -m v109.integration_lab.strict_apple_nonce_ci
