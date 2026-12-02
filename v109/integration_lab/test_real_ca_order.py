@@ -141,4 +141,47 @@ class RealCAOrderTests(unittest.TestCase):
         self.assertFalse(final.get("certificate"))
         print("ACTUAL STEP-CA TLS DIRECTORY / ACME ACCOUNT / DEVICE-ONLY CHALLENGE / UNATTESTED FINALIZATION BLOCKED")
 
+
+    def invalid_attestation_order(self,payload):
+        code,h,_=self.signed(self.directory["newAccount"],{"termsOfServiceAgreed":True},new=True)
+        self.assertIn(code,(200,201))
+        self.kid=h["Location"]
+        code,h,body=self.signed(self.directory["newOrder"],{"identifiers":[{"type":"permanent-identifier","value":"fixture-owner-device"}]})
+        self.assertEqual(code,201)
+        order=json.loads(body);order_url=h["Location"]
+        code,_,body=self.signed(order["authorizations"][0],None)
+        self.assertEqual(code,200)
+        auth=json.loads(body)
+        self.assertEqual([c["type"] for c in auth["challenges"]],["device-attest-01"])
+        challenge=auth["challenges"][0]
+        code,_,body=self.signed(challenge["url"],payload)
+        self.assertEqual(code,200)
+        rejected=json.loads(body)
+        self.assertEqual(rejected["status"],"invalid")
+        self.assertTrue(rejected.get("error",{}).get("type","").endswith("badAttestationStatement"))
+        code,_,body=self.signed(order["authorizations"][0],None)
+        self.assertEqual(code,200)
+        self.assertEqual(json.loads(body)["status"],"invalid")
+        key=ec.generate_private_key(ec.SECP256R1())
+        csr=x509.CertificateSigningRequestBuilder().subject_name(name("fixture-owner-device")).sign(key,hashes.SHA256())
+        code,_,body=self.signed(order["finalize"],{"csr":b64(csr.public_bytes(serialization.Encoding.DER))})
+        self.assertIn(code,(400,403))
+        self.assertTrue(json.loads(body).get("type","").endswith("orderNotReady"))
+        code,_,body=self.signed(order_url,None)
+        self.assertEqual(code,200)
+        final=json.loads(body)
+        self.assertEqual(final["status"],"invalid")
+        self.assertFalse(final.get("certificate"))
+
+    def test_empty_apple_attestation_is_rejected(self):
+        self.invalid_attestation_order({"attObj":""})
+
+    def test_non_apple_format_is_rejected(self):
+        # Minimal CBOR map {"fmt":"tpm"}, deliberately incomplete, no attestation.
+        self.invalid_attestation_order({"attObj":b64(b"\xa1\x63fmt\x63tpm")})
+
+    def test_apple_claim_without_certificate_is_rejected(self):
+        # Minimal CBOR map {"fmt":"apple","attStmt":{}}, no chain or hardware proof.
+        self.invalid_attestation_order({"attObj":b64(b"\xa2\x63fmt\x65apple\x67attStmt\xa0")})
+
 if __name__=="__main__":unittest.main()
