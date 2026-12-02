@@ -1,0 +1,18 @@
+name: Balanced strategy synthetic comparison
+on:
+  pull_request:
+    paths:
+      - 'v109/balanced_strategy_study.py'
+      - 'v109/test_balanced_strategy_study.py'
+      - '.github/workflows/balanced-strategy-study-ci.yml'
+permissions:
+  contents: read
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest v109.test_balanced_strategy_study -v
