@@ -67,4 +67,54 @@ class BalancedTests(unittest.TestCase):
         self.assertEqual(prior_filter(dict(sample=True,change=3,volume=499)),{"A":False,"B":False})
         with self.assertRaises(ValueError):prior_filter(dict(change=3,volume=500))
 
+
+class CandidateEngineTests(unittest.TestCase):
+    def input_fixture(self,short=False,strict=False):
+        # Fictional in-memory fixtures, no scanner/sender or real data access.
+        from v1071.strategy import evaluate, evaluate_balanced_candidate
+        x=fixture(short,strict)
+        for i in (1,2,4):x[i]["sample"]=False
+        return x,evaluate,evaluate_balanced_candidate
+    def test_both_directions_strict_default(self):
+        for short in (False,True):
+            x,a,b=self.input_fixture(short)
+            self.assertEqual(a(*x)["direction"],"WAIT")
+            out=b(*x)
+            self.assertEqual(out["direction"],"BALANCED_SHORT_PREVIEW" if short else "BALANCED_LONG_PREVIEW")
+            self.assertEqual(len(out["checks"]),9)
+            self.assertTrue(all(out["checks"].values()))
+            self.assertFalse(out["place_order"])
+            self.assertFalse(out["trade_action_enabled"])
+            self.assertNotIn("gap2to4",out["checks"])
+            x,a,b=self.input_fixture(short,True)
+            self.assertEqual(a(*x)["direction"],"SHORT_CONDITIONS" if short else "LONG_CONDITIONS")
+            self.assertIn("gap2to4",a(*x)["checks"])
+    def test_preview_sample_block(self):
+        for i in (1,2,4):
+            x,a,b=self.input_fixture()
+            x[i]["sample"]=True
+            self.assertEqual(b(*x)["direction"],"WAIT")
+    def test_preview_stale_future(self):
+        for delta in (-91,1):
+            x,a,b=self.input_fixture()
+            x[1]["lastTrade"]["time"]+=delta*1000000
+            self.assertEqual(b(*x)["direction"],"WAIT")
+    def test_preview_safety_gates(self):
+        for mutate in (
+            lambda x:x[4].update(licensed_private_use=False),
+            lambda x:x[4].update(is_trade_day=False),
+            lambda x:x[4].update(market_direction=0),
+            lambda x:x[4]["sector_directions"].update({x[0]:0}),
+            lambda x:x[4]["eligibility"][x[0]].update(sell_then_buy=False),
+            lambda x:x[4].update(verified_at=(x[5]-timedelta(seconds=91)).isoformat()),
+            lambda x:x[1].update(isTrial=True),
+            lambda x:x[1].update(tradingHalt={"isHalted":True}),
+            lambda x:x[1].update(avgPrice=x[1]["closePrice"]),
+            lambda x:x[2].update(data=x[2]["data"][:5]),
+            lambda x:x[2]["data"].pop(0),
+        ):
+            x,a,b=self.input_fixture(True)
+            mutate(x)
+            self.assertEqual(b(*x)["direction"],"WAIT")
+
 if __name__=="__main__":unittest.main()
