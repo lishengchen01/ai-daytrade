@@ -55,4 +55,9 @@ class SelectionTests(unittest.TestCase):
         self.access.revoke();self.denied(lambda:self.finish(c))
     def test_no_arbitrary_audit(self):
         with self.assertRaises(ValueError):self.access.seed_fixture({})
+    def test_monotonic_deadline_limits_display_when_wall_pauses(self):
+        self.access.seed_fixture("both")
+        self.m+=70
+        r=self.read()
+        self.assertEqual(r["remaining_ms"],10000)
 if __name__=="__main__":unittest.main()
