@@ -53,7 +53,7 @@ def breakout_retest(bars, direction, first_high, first_low):
     return False
 
 
-def evaluate(symbol, quote, candles, prior_volume, context, now=None):
+def _evaluate(symbol, quote, candles, prior_volume, context, now=None, *, balanced=False):
     """Only quote/candles from authorized private server; context independently verified.
     A direction is emitted ONLY when ALL safeguards pass. Sample is always WAIT.
     """
@@ -116,10 +116,10 @@ def evaluate(symbol, quote, candles, prior_volume, context, now=None):
     d = 1 if gap > 0 else -1 if gap < 0 else 0
     wick = (h - c if d == 1 else c - l) / (h - l)
     ratio = volume / prior_volume
-    status["gap2to4"] = (2 <= abs(gap) <= 4)
+    status["balanced_gap1to5" if balanced else "gap2to4"] = (1 <= abs(gap) <= 5) if balanced else (2 <= abs(gap) <= 4)
     status["first5m_direction"] = d != 0 and d * (c - o) > 0
-    status["close_end_wick20pct"] = wick <= 0.20
-    status["first5m_volume10pct"] = ratio >= .10
+    status["balanced_end_wick30pct" if balanced else "close_end_wick20pct"] = wick <= (0.30 if balanced else 0.20)
+    status["balanced_first5m_volume5pct" if balanced else "first5m_volume10pct"] = ratio >= (.05 if balanced else .10)
     status["vwap"] = d != 0 and d * (quote["closePrice"] - quote["avgPrice"]) > 0
     verify_time = context.get("verified_at")
     try:
@@ -140,6 +140,17 @@ def evaluate(symbol, quote, candles, prior_volume, context, now=None):
     # Even a full technical match cannot override false/unknown licensing.
     status["private_license_acknowledged"] = context.get("licensed_private_use") is True
     if all(status.values()):
-        return result(symbol, "LONG_CONDITIONS" if d == 1 else "SHORT_CONDITIONS",
+        return result(symbol, ("BALANCED_LONG_PREVIEW" if d == 1 else "BALANCED_SHORT_PREVIEW") if balanced else ("LONG_CONDITIONS" if d == 1 else "SHORT_CONDITIONS"),
                       "條件全數通過；僅供私人決策，不保證可成交", status)
     return result(symbol, reason="有未確認／未通過條件，不進場", checks=status)
+
+
+def evaluate(symbol, quote, candles, prior_volume, context, now=None):
+    """Existing A entry point; original thresholds."""
+    return _evaluate(symbol, quote, candles, prior_volume, context, now)
+
+def evaluate_balanced_candidate(symbol, quote, candles, prior_volume, context, now=None):
+    """Explicit B preview only: distinct directions and keys, no production caller.
+    Not wired to scanner, network, push or orders. No release authorization.
+    """
+    return _evaluate(symbol, quote, candles, prior_volume, context, now, balanced=True)
