@@ -58,5 +58,31 @@ class CoverageTests(unittest.TestCase):
         self.assertEqual(d["failure_counts"],{"a":2,"b":1})
         self.assertEqual(d["joint_failures"],{("a","b"):1})
 
+    def test_same_population_gate_bounds(self):
+        failures={"first5m_direction":18,"close_end_wick20pct":18,
+                  "first5m_volume10pct":18,"vwap":18,"breakout_retest":18,
+                  "market_and_sector":7,"gap2to4":4}
+        for k in failures:
+            self.assertEqual(c.gate_removal_bounds(18,failures,[k])["upper"],0)
+        omit=["first5m_direction","close_end_wick20pct","first5m_volume10pct","vwap"]
+        self.assertEqual(c.gate_removal_bounds(18,failures,omit)["upper"],0)
+        out=c.gate_removal_bounds(18,failures,omit+["breakout_retest"])
+        self.assertEqual((out["lower"],out["upper"]),(0,11))
+        self.assertEqual(len(out["unknown_checks"]),2)
+    def test_bounds_complete_counts_without_joint_assumptions(self):
+        counts=dict.fromkeys(c.REQUIRED_GATES,0)
+        counts.update(vwap=2,breakout_retest=3)
+        out=c.gate_removal_bounds(10,counts)
+        self.assertEqual((out["lower"],out["upper"]),(5,7))
+        self.assertEqual(c.gate_removal_bounds(10,counts,["vwap"])["lower"],7)
+    def test_bounds_fail_closed(self):
+        for bad in ({"vwap":11},{"vwap":True},{"unknown":0},{"vwap":-1}):
+            with self.assertRaises(ValueError):c.gate_removal_bounds(10,bad)
+        with self.assertRaises(ValueError):
+            c.gate_removal_bounds(10,{},["daytrade_qualification"])
+        with self.assertRaises(ValueError):
+            c.gate_removal_bounds(10,{},["private_license_acknowledged"])
+        self.assertEqual(c.gate_removal_bounds(10,{})["lower"],0)
+
 if __name__=="__main__":
     unittest.main()

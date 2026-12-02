@@ -130,6 +130,36 @@ def overlap(check_rows, gate_names):
             "failure_counts":fail,"joint_failures":pair}
 
 
+# Research only: these names match the original evaluator's nine checks.
+TECHNICAL_GATES = frozenset(("gap2to4","first5m_direction","close_end_wick20pct",
+    "first5m_volume10pct","vwap","market_and_sector","breakout_retest"))
+REQUIRED_GATES = TECHNICAL_GATES | {"daytrade_qualification","private_license_acknowledged"}
+
+def gate_removal_bounds(n, failure_counts, omit=()):
+    """Bounds on all-pass observations if named technical checks are ignored.
+
+    Diagnostic thought experiment, NOT a threshold proposal or signal engine.
+    Counts must refer to the SAME population of fully evaluated observations.
+    Missing marginals are unknown (0..n), never silently counted as passing.
+    No joint distribution, prices, historical returns, API or orders are used.
+    Safety checks may not be omitted. Bounds are not expected signal counts.
+    """
+    if type(n) is not int or n < 0 or not isinstance(failure_counts,dict):
+        raise ValueError("invalid population")
+    if any(k not in REQUIRED_GATES or type(v) is not int or not 0<=v<=n
+           for k,v in failure_counts.items()):
+        raise ValueError("invalid failure counts")
+    omitted=frozenset(omit)
+    if not omitted <= TECHNICAL_GATES:
+        raise ValueError("mandatory checks cannot be omitted")
+    remaining=REQUIRED_GATES-omitted
+    known=[failure_counts[k] for k in remaining if k in failure_counts]
+    unknown=remaining-failure_counts.keys()
+    lower=0 if unknown else max(0,n-sum(known))
+    upper=n-max(known,default=0)
+    return {"observations":n,"lower":lower,"upper":upper,
+            "unknown_checks":sorted(unknown)}
+
 if __name__ == "__main__":
     import json
     # Purely artificial fixture; no real stock recommendation or data.
