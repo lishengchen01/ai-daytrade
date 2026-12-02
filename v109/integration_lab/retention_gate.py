@@ -161,3 +161,43 @@ class EphemeralCandidateGate:
             except Exception:
                 self._clear("clock_invalid")
                 return _result(self._state)
+
+    def read_minimal(self, *, epoch, owner_verified=False, read_allowed=False,
+                     trading_day_verified=False, data_health_verified=False,
+                     direction="all"):
+        """Internal private-read response candidate, no transport or license proof.
+
+        Only the three proposed market-derived fields leave this boundary.
+        All time calculations and the authorization epoch check share the
+        retention lock. Never extend a deadline or turn an invalid scan into
+        an empty successful response. Call only from trusted authenticated
+        server code, not from caller-supplied authorization booleans.
+        """
+        with self._lock:
+            def response(status, rows=(), remaining=0):
+                return dict(schema="daytrade-selection-read-v1",status=status,
+                    candidates=list(rows),remaining_ms=remaining,
+                    approved_lots=0,order_allowed=False)
+            snap=self.read(epoch=epoch,owner_verified=owner_verified,
+                read_allowed=read_allowed,trading_day_verified=trading_day_verified,
+                data_health_verified=data_health_verified,direction=direction)
+            if snap["status"]!="qualified_read_only":
+                return response(snap["status"])
+            try:
+                w,m=self._clocks()
+                if self._due(w,m):
+                    self._clear("scan_stale")
+                    return response(self._state)
+                remaining=math.floor(1000*min(self._end_mono-m,
+                    (self._end_wall-w).total_seconds()))
+                if not 0<remaining<=90000:
+                    self._clear("scan_stale")
+                    return response(self._state)
+                rows=[dict(symbol=x["symbol"],direction=x["direction"],
+                           issuedAt=x["issuedAt"]) for x in snap["candidates"]]
+                if not rows:
+                    raise ValueError("empty qualified snapshot")
+                return response("qualified_read_only",rows,remaining)
+            except Exception:
+                self._clear("clock_invalid")
+                return response(self._state)

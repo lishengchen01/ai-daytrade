@@ -130,4 +130,43 @@ class GateTests(unittest.TestCase):
         while g._buffer._signals and time.monotonic()<limit:time.sleep(.025)
         self.assertEqual(g._buffer._signals,())
         self.assertEqual(g._state,"scan_stale")
+
+    def minimal(self,**kw):
+        args=dict(epoch=self.epoch,owner_verified=True,read_allowed=True,
+                  trading_day_verified=True,data_health_verified=True)
+        args.update(kw)
+        return self.g.read_minimal(**args)
+    def test_minimal_three_fields_and_original_time(self):
+        self.ingest(audit(ages=(10,50)))
+        r=self.minimal()
+        self.assertEqual(r["remaining_ms"],40000)
+        self.assertEqual(set(r),{"schema","status","candidates","remaining_ms","approved_lots","order_allowed"})
+        for row in r["candidates"]:
+            self.assertEqual(set(row),{"symbol","direction","issuedAt"})
+        self.assertEqual(r["candidates"][0]["issuedAt"],(NOW-timedelta(seconds=10)).isoformat())
+        self.assertFalse(r["order_allowed"]);self.assertEqual(r["approved_lots"],0)
+    def test_minimal_monotonic_and_wall_never_extend(self):
+        self.ingest();self.m+=70
+        self.assertEqual(self.minimal()["remaining_ms"],10000)
+        self.m+=10
+        self.assertEqual(self.minimal()["status"],"scan_stale")
+        self.assertFalse(self.minimal()["candidates"])
+    def test_minimal_revocation_and_separate_grants(self):
+        self.ingest()
+        for kw in (dict(owner_verified=False),dict(read_allowed=False),dict(epoch=None)):
+            r=self.minimal(**kw)
+            self.assertEqual(r["status"],"authorization_blocked")
+            self.assertEqual(r["remaining_ms"],0);self.assertFalse(r["candidates"])
+        self.g.revoke();self.assertEqual(self.minimal()["status"],"authorization_blocked")
+    def test_minimal_direction_and_unavailable_distinct(self):
+        self.ingest()
+        self.assertEqual(self.minimal(direction="short")["status"],"no_candidates")
+        self.assertEqual(self.minimal(direction="invalid")["status"],"invalid_direction")
+        self.ingest(dict(status="api_error"))
+        self.assertEqual(self.minimal()["status"],"scan_unavailable")
+    def test_minimal_health_loss(self):
+        self.ingest()
+        self.assertEqual(self.minimal(data_health_verified=False)["status"],"data_blocked")
+        self.assertFalse(self.minimal()["candidates"])
+
 if __name__=="__main__":unittest.main()
