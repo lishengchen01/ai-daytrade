@@ -1,0 +1,18 @@
+name: C observation synthetic policy study
+on:
+  pull_request:
+    paths:
+      - 'v109/observation_alert_study.py'
+      - 'v109/test_observation_alert_study.py'
+      - '.github/workflows/observation-alert-study.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest v109.test_observation_alert_study -v
