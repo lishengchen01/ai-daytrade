@@ -1,0 +1,22 @@
+name: Dec4 guarded M1 live trial
+on:
+  pull_request:
+    paths:
+      - 'v108/m1_runtime.py'
+      - 'v109/test_dec4_m1_trial.py'
+      - '.github/workflows/dec4-m1-trial.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r v1071/requirements.txt tzdata
+      - run: python -m unittest v109.test_dec4_m1_trial v109.test_m1_runtime -v

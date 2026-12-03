@@ -16,13 +16,15 @@ WINDOW=60
 DEADLINE=50
 ROOT=Path.home()/".ai-daytrade-private"
 M1_OPT_IN=ROOT/"m1-v109-opt-in.json"
-FIRST_POSSIBLE="2026-12-07"  # protect Dec4 already authorized B trial
+FIRST_POSSIBLE="2026-12-07"
+EARLY_DAY="2026-12-04"
+EARLY_CLEAN_REQUIRED=3
 
 def approved_session(now,path=M1_OPT_IN):
     if not isinstance(now,datetime) or now.tzinfo is None:return None
     now=now.astimezone(TW)
     day=now.date().isoformat()
-    if day<FIRST_POSSIBLE or now.weekday()>=5 or not time(9,7)<=now.time()<=time(13,20):return None
+    if (day<FIRST_POSSIBLE and day!=EARLY_DAY) or now.weekday()>=5 or not time(9,7)<=now.time()<=time(13,20):return None
     try:
         with Path(path).open("rb") as f:raw=f.read(1025)
         if len(raw)>1024:return None
@@ -33,6 +35,7 @@ def approved_session(now,path=M1_OPT_IN):
         or c["trading_date"]!=day or c["profile"] not in ("A","B")
         or c["mode"] not in ("shadow","private-alerts")
         or c["exchange_session_confirmed"] is not True or c["owner_approved"] is not True):return None
+    if day==EARLY_DAY and (c["profile"],c["mode"])!=("B","private-alerts"):return None
     return (day,c["profile"],c["mode"])
 
 class Blocked(RuntimeError):pass
@@ -71,6 +74,7 @@ class M1Runtime:
         self.settings=settings;self.audit=audit;self.dispatch=dispatch;self.aggregate=aggregate
         self.times=deque();self.last=None;self.last_mono=-math.inf;self.lock=Lock()
         self.not_before=self.clock()+WINDOW
+        self.early_clean=0;self.early_last=None
     def clock(self):
         t=self.mono()
         if not numeric(t) or t<self.last_mono:raise Blocked("monotonic failure")
@@ -84,12 +88,16 @@ class M1Runtime:
     def tick(self):
         now=self.wall().astimezone(TW)
         def state(status,r=None,q=0,diag=None,push=None):
+            if r and r.slot.date().isoformat()==EARLY_DAY and status not in ("m1_early_observation","completed"):
+                self.early_clean=0;self.early_last=None
             return {"version":"V1.08.2-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
                     "status":status,"coverage_mode":"m1_trial",
                     "qualified_count":q,"requests":r.requests if r else 0,
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
+                    **({"m1_early_clean":self.early_clean,"m1_native_peak":r.native_peak,
+                        "m1_elapsed_ms":r.elapsed_ms(),"m1_complete_candle_sets":r.complete_bars} if r and r.slot.date().isoformat()==EARLY_DAY else {}),
                     **(push or {"push_mode":"SHADOW_DISABLED","push_ready_count":0,
                                  "attempted_alerts":0,"notifications_sent":0})}
         if not self.lock.acquire(False):return state("busy")
@@ -121,6 +129,13 @@ class M1Runtime:
             # remains, even when an M1 re-evaluation rediscovers a signal.
             if g[2]=="shadow":
                 return state("m1_shadow_completed",r,len(verified),diag)
+            if g[0]==EARLY_DAY:
+                if not r.native_clean():return state("m1_early_measurement_blocked",r,len(verified),diag)
+                if self.early_last!=slot-timedelta(minutes=1):self.early_clean=0
+                self.early_last=slot
+                if self.early_clean<EARLY_CLEAN_REQUIRED:
+                    self.early_clean+=1
+                    return state("m1_early_observation",r,len(verified),diag)
             self.settings()
             if not r.within() or self.grant(self.wall())!=g:return state("blocked_or_overrun",r)
             def release_guard():
@@ -138,6 +153,17 @@ class Round:
     def __init__(self,owner,slot,began):
         self.o=owner;self.slot=slot;self.began=began
         self.requests=0;self.reused=0;self.invalid_bars=0;self.groups={};self.blocked=False
+        self.complete_bars=0;self.native_peak=0
+        self.native_start=getattr(owner.client,"requests_made",None)
+    def elapsed_ms(self):
+        try:return int((self.o.clock()-self.began)*1000)
+        except Exception:return None
+    def native_clean(self):
+        from v1071.fugle import FugleClient
+        c=self.o.client
+        return (type(c) is FugleClient and c.transport==c._http and type(self.native_start) is int
+                and 0<self.requests==c.requests_made-self.native_start<=LIMIT
+                and 0<self.native_peak<=LIMIT and self.complete_bars>0 and self.within())
     @property
     def requests_made(self):return self.requests
     def within(self):
@@ -154,6 +180,8 @@ class Round:
             if self.requests>=LIMIT:raise Blocked("round budget")
             self.o.reserve();self.requests+=1
             data=getattr(self.o.client,name)(*args,**kw)
+            times=getattr(self.o.client,"_request_times",None)
+            if isinstance(times,deque):self.native_peak=max(self.native_peak,len(times))
         except Blocked:
             self.blocked=True;raise
         except Exception:
@@ -168,7 +196,8 @@ class Round:
     def quote(self,s):return self._call("quote",s)
     def minute_candles(self,s):
         p=self._call("minute_candles",s)
-        try:return closed_bars(p,s,self.slot)
+        try:
+            out=closed_bars(p,s,self.slot);self.complete_bars+=1;return out
         except (ValueError,TypeError,KeyError,AttributeError):
             self.invalid_bars+=1
             return {"symbol":s,"date":self.slot.date().isoformat(),"timeframe":"1","data":[]}
