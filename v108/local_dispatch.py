@@ -141,7 +141,7 @@ def _record_provider_acceptance(signal_id, accepted, *, db_path=LOCAL_DB):
 
 def dispatch_from_private_audit(
     audit_result, *, now=None, config_path=OPT_IN, private_root=PRIVATE_ROOT,
-    delivery=None, clock_source=None
+    delivery=None, clock_source=None, allow_balanced=False
 ):
     """Return ONLY aggregate metadata; never store individual quote payloads.
 
@@ -159,7 +159,7 @@ def dispatch_from_private_audit(
         return out
     now = (now or datetime.now(TW)).astimezone(TW)
     prepared = prepare_private_push_payloads(
-        audit_result.get("verified_signals", []), now=now
+        audit_result.get("verified_signals", []), now=now, allow_balanced=allow_balanced
     )
     out["push_ready_count"] = len(prepared)
     cfg = _config(config_path)

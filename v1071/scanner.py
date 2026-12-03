@@ -10,7 +10,7 @@ import urllib.request
 import urllib.error
 
 from .fugle import FugleClient
-from .strategy import evaluate, microseconds_to_time
+from .strategy import evaluate, evaluate_balanced_candidate, microseconds_to_time
 
 TW = ZoneInfo("Asia/Taipei")
 DAILY_URL = "https://lishengchen01.github.io/ai-daytrade/quotes.json"
@@ -20,6 +20,9 @@ REQUIRED = ("date", "symbol")
 # gates from the existing evaluate() output. They do not alter decisions.
 STRATEGY_DIAGNOSTIC_NAMES = {
     "gap2to4": "跳空幅度未達2至4%",
+    "balanced_gap1to5": "B跳空幅度未達1至5%",
+    "balanced_end_wick30pct": "B收盤端影線超過30%",
+    "balanced_first5m_volume5pct": "B首五分鐘量未達昨日5%",
     "first5m_direction": "首根五分鐘K方向未符合",
     "close_end_wick20pct": "首根五分鐘K影線超過20%",
     "first5m_volume10pct": "前五分鐘成交量未達昨日10%",
@@ -159,7 +162,9 @@ class _CoverageBudget:
         return self._call("minute_candles", *args, **kwargs)
 
 
-def _candidate_rows(daily, today, *, coverage_slot=None):
+def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False):
+    if balanced is not False and (balanced is not True or coverage_slot is None):
+        raise ValueError('balanced requires bounded coverage')
     rows = [r for r in daily["rows"] if isinstance(r, dict) and
             isinstance(r.get("date"), str) and r["date"] < today and
             isinstance(r.get("symbol"), str) and r["symbol"].isdigit() and
@@ -189,6 +194,13 @@ def _candidate_rows(daily, today, *, coverage_slot=None):
         raise ValueError("invalid coverage slot")
     if len({r["symbol"] for r in prev}) != len(prev):
         return [], []
+    if balanced:
+        wide = sorted([r for r in prev if isinstance(r.get('change'), (int,float))
+                       and not isinstance(r['change'], bool) and 1.5 <= abs(r['change']) <= 5
+                       and r['volume'] >= 500], key=lambda r: -r['volume'])
+        original = ranked[:5]
+        seen = {r['symbol'] for r in original}
+        ranked = original + [r for r in wide if r['symbol'] not in seen]
     extras = ranked[5:]
     if not extras:
         return ranked[:5], prev
@@ -255,7 +267,7 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None, *
     return 0
 
 
-def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None):
+def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False):
     """Return only research judgments, with optional aggregate rejection counts.
 
     Diagnostics are anonymized counts by gate, not raw quote or per-stock data.
@@ -275,11 +287,13 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         return [], "尚未確認 Fugle 私人使用權限"
     if not config.get("broker_permission_verified"):
         return [], "尚未核實券商個人現股當沖雙向交易資格"
+    if balanced is not False and (balanced is not True or coverage_slot is None):
+        raise ValueError('balanced requires bounded coverage')
     client = client or FugleClient()
     if coverage_slot is not None:
         client = _CoverageBudget(client)
     daily = daily if daily is not None else (_get_daily_candidate() if coverage_slot is not None else _get_daily())
-    picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot)
+    picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot, balanced=balanced)
     if not picks:
         mark("盤後候選缺失或過期")
         return [], "前交易日公開盤後初篩資料缺失或逾期"
@@ -390,12 +404,14 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
                 "eligibility": {symbol: {"date": today, "buy_then_sell": buy_ok, "sell_then_buy": short_ok}},
                 "licensed_private_use": True, "sample": False,
             }
-            outcome = evaluate(symbol, q, bars, p["volume"], context, checked_at)
-            if outcome["direction"] in ("LONG_CONDITIONS", "SHORT_CONDITIONS"):
+            outcome = (evaluate_balanced_candidate if balanced else evaluate)(symbol, q, bars, p["volume"], context, checked_at)
+            directions = {"BALANCED_LONG_PREVIEW": "LONG_CONDITIONS", "BALANCED_SHORT_PREVIEW": "SHORT_CONDITIONS"} if balanced else {"LONG_CONDITIONS": "LONG_CONDITIONS", "SHORT_CONDITIONS": "SHORT_CONDITIONS"}
+            if outcome["direction"] in directions:
                 # Deliberately do not export raw market data, prices or candles.
-                results.append({"symbol": symbol, "direction": outcome["direction"],
+                results.append({"symbol": symbol, "direction": directions[outcome["direction"]],
                                 "at": checked_at.isoformat(), "reason": "經核實五分鐘K、量能、VWAP、突破回踩及大盤族群",
-                                "checks": outcome["checks"], "sample": False})
+                                "checks": outcome["checks"], "sample": False,
+                                **({"strategy_profile": "B"} if balanced else {})})
                 mark("完整多空條件通過")
             else:
                 mark("五分鐘策略或當沖資格條件未全數通過")
