@@ -1,0 +1,39 @@
+name: Smallstep upstream serializer compatibility
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/upstream_wire/**'
+      - 'v109/integration_lab/test_upstream_serializer.py'
+      - 'v109/integration_lab/wire_issuance_lab.py'
+      - '.github/workflows/upstream-wire-ci.yml'
+permissions:
+  contents: read
+jobs:
+  serializer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build actual upstream serializer driver
+        working-directory: v109/integration_lab/upstream_wire
+        env:
+          GOTOOLCHAIN: local
+          GOSUMDB: sum.golang.org
+          GOPROXY: https://proxy.golang.org
+        run: |
+          go mod tidy
+          go mod verify
+          go list -m github.com/smallstep/certificates go.step.sm/crypto
+          go build -o "$RUNNER_TEMP/daytrade-upstream-serializer" .
+      - run: python -m pip install 'webauthn==3.0.1'
+      - name: Test upstream wire output over loopback mTLS
+        run: |
+          export DAYTRADE_UPSTREAM_SERIALIZER="$RUNNER_TEMP/daytrade-upstream-serializer"
+          python -m unittest v109.integration_lab.test_upstream_serializer -v

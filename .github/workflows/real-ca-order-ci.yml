@@ -1,0 +1,39 @@
+name: Actual isolated step-ca negative ACME
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/test_real_ca_order.py'
+      - '.github/workflows/real-ca-order-ci.yml'
+permissions:
+  contents: read
+jobs:
+  actual-ca:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.25.0'
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream PIV build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libpcsclite-dev
+          pkg-config --modversion libpcsclite
+      - name: Build pinned upstream daemon
+        env:
+          GOTOOLCHAIN: local
+          GOSUMDB: sum.golang.org
+          GOPROXY: https://proxy.golang.org
+        run: |
+          GOBIN="$RUNNER_TEMP" go install github.com/smallstep/certificates/cmd/step-ca@v0.30.2
+          go version -m "$RUNNER_TEMP/step-ca" | grep -F 'github.com/smallstep/certificates'
+      - run: python -m pip install 'webauthn==3.0.1'
+      - name: Start real CA on isolated loopback and reject unattested order
+        run: |
+          export DAYTRADE_STEP_CA="$RUNNER_TEMP/step-ca"
+          python -m unittest v109.integration_lab.test_real_ca_order -v

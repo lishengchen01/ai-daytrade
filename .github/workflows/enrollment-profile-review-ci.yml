@@ -1,0 +1,20 @@
+name: iPhone enrollment profile scope review
+on:
+  pull_request:
+    paths:
+      - 'v109/integration_lab/enrollment_profile_review.py'
+      - 'v109/integration_lab/test_enrollment_profile_review.py'
+      - '.github/workflows/enrollment-profile-review-ci.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'webauthn==3.0.1'
+      - run: python -m unittest v109.integration_lab.test_enrollment_profile_review -v
