@@ -139,10 +139,33 @@ class _WindowsSingleton:
 def run_forever():
     # This is deliberately NOT the production signal sender. In particular
     # it never imports v1071.push_service or calls scan_loop.run_once.
+    from .m1_runtime import M1Runtime, approved_session
     with _WindowsSingleton():
+        minute_runtime = None
         while True:
             began = clock.monotonic()
             now = datetime.now(TW)
+            grant = approved_session(now)
+            if grant is not None:
+                try:
+                    if minute_runtime is None:
+                        read_settings()
+                        minute_runtime = M1Runtime(client=FugleClient(key=load_key()),
+                            wall=lambda: datetime.now(TW), monotonic=clock.monotonic,
+                            grant=approved_session, settings=read_settings, audit=audit_once,
+                            dispatch=dispatch_from_private_audit, aggregate=_safe_aggregate)
+                    _record(minute_runtime.tick())
+                except Exception as exc:
+                    _record({"version":VERSION,"checked_at":now.isoformat(),
+                        "status":"blocked_or_error","coverage_mode":"m1_trial",
+                        "error_type":type(exc).__name__,"qualified_count":0,"requests":0,"gate_counts":{}})
+                clock.sleep(max(1, 60-datetime.now(TW).second-datetime.now(TW).microsecond/1e6))
+                continue
+            if minute_runtime is not None:
+                # No new client in the previous runtime's rolling window.
+                minute_runtime = None
+                clock.sleep(60)
+                continue
             if not is_market_session(now):
                 _atomic_json(STATUS, {
                     "version": VERSION, "checked_at": now.isoformat(),

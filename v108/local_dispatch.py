@@ -141,7 +141,7 @@ def _record_provider_acceptance(signal_id, accepted, *, db_path=LOCAL_DB):
 
 def dispatch_from_private_audit(
     audit_result, *, now=None, config_path=OPT_IN, private_root=PRIVATE_ROOT,
-    delivery=None, clock_source=None, allow_balanced=False
+    delivery=None, clock_source=None, allow_balanced=False, release_guard=None
 ):
     """Return ONLY aggregate metadata; never store individual quote payloads.
 
@@ -155,6 +155,13 @@ def dispatch_from_private_audit(
         "notifications_sent": 0,
         "attempted_alerts": 0,
     }
+    def release_ok():
+        try:
+            return release_guard is None or release_guard() is True
+        except Exception:
+            return False
+    if not release_ok():
+        return out
     if not isinstance(audit_result, dict) or audit_result.get("status") != "completed":
         return out
     now = (now or datetime.now(TW)).astimezone(TW)
@@ -202,10 +209,15 @@ def dispatch_from_private_audit(
                 current_cfg["device_sha256"] != cfg["device_sha256"] or
                 not owner_device_matches(private_root, cfg["device_sha256"])):
                 break
+            if not release_ok():
+                break
             if not _reserve_attempt(
                 payload, db_path=private_root / "push.sqlite3", now=check_at
             ):
                 continue
+            if not release_ok():
+                # Reservation remains durable; never retry an ambiguous attempt.
+                break
             out["attempted_alerts"] += 1
             try:
                 accepted = delivery(payload)
