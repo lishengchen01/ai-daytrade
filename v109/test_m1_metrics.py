@@ -54,8 +54,9 @@ class TestMetrics(unittest.TestCase):
         self.assertFalse(round_metrics(before,after,1,1,1)["native_counts_consistent"])
     def test_runtime_uses_native_client_and_real_elapsed_fixture(self):
         c=Clock();client=FugleClient(key="fixture-key")
+        delays=iter((1.25,1.25,.25,.25))
         def send(*a,**k):
-            c.advance(1.25);return io.BytesIO(b"{}")
+            c.advance(next(delays));return io.BytesIO(b"{}")
         def audit(r,**kw):
             r.quote("9999");r.quote("9998")
             return {"status":"completed","diagnostics":{},"verified_signals":[]}
