@@ -267,7 +267,7 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None, *
     return 0
 
 
-def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False):
+def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False, observation=False):
     """Return only research judgments, with optional aggregate rejection counts.
 
     Diagnostics are anonymized counts by gate, not raw quote or per-stock data.
@@ -289,6 +289,9 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         return [], "尚未核實券商個人現股當沖雙向交易資格"
     if balanced is not False and (balanced is not True or coverage_slot is None):
         raise ValueError('balanced requires bounded coverage')
+    if observation is not False and (observation is not True or balanced is not True
+            or config.get("observation_private_use_confirmed") is not True):
+        raise ValueError("observation requires separately approved bounded B session")
     client = client or FugleClient()
     if coverage_slot is not None:
         client = _CoverageBudget(client)
@@ -312,7 +315,7 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             # qualified original candidate (or a first qualifying extra).
             # The 60s start guard is not a hard network deadline.
             extra_now = check_clock().astimezone(TW)
-            if results:
+            if any(x.get("strategy_profile")!="C" for x in results):
                 mark("覆蓋研究優先保留已有訊號")
                 break
             if (extra_now < now or extra_now - now > timedelta(seconds=60)
@@ -405,14 +408,26 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
                 "licensed_private_use": True, "sample": False,
             }
             outcome = (evaluate_balanced_candidate if balanced else evaluate)(symbol, q, bars, p["volume"], context, checked_at)
+            profile = "B" if balanced else "A"
             directions = {"BALANCED_LONG_PREVIEW": "LONG_CONDITIONS", "BALANCED_SHORT_PREVIEW": "SHORT_CONDITIONS"} if balanced else {"LONG_CONDITIONS": "LONG_CONDITIONS", "SHORT_CONDITIONS": "SHORT_CONDITIONS"}
+            if observation is True:
+                # Evaluate the same observation, not another API call.
+                a = evaluate(symbol,q,bars,p["volume"],context,checked_at)
+                if 2 <= abs(p["change"]) <= 4 and a["direction"] in ("LONG_CONDITIONS","SHORT_CONDITIONS"):
+                    outcome,profile=a,"A"
+                    directions={"LONG_CONDITIONS":"LONG_CONDITIONS","SHORT_CONDITIONS":"SHORT_CONDITIONS"}
+                elif outcome["direction"] not in directions:
+                    from .strategy import evaluate_observation_candidate
+                    outcome=evaluate_observation_candidate(symbol,q,bars,p["volume"],context,checked_at)
+                    profile="C"
+                    directions={"OBSERVATION_LONG":"LONG_CONDITIONS","OBSERVATION_SHORT":"SHORT_CONDITIONS"}
             if outcome["direction"] in directions:
                 # Deliberately do not export raw market data, prices or candles.
                 results.append({"symbol": symbol, "direction": directions[outcome["direction"]],
                                 "at": checked_at.isoformat(), "reason": "經核實五分鐘K、量能、VWAP、突破回踩及大盤族群",
                                 "checks": outcome["checks"], "sample": False,
-                                **({"strategy_profile": "B"} if balanced else {})})
-                mark("完整多空條件通過")
+                                **({"strategy_profile": profile} if profile!="A" else {})})
+                mark("觀察條件通過" if profile=="C" else "完整多空條件通過")
             else:
                 mark("五分鐘策略或當沖資格條件未全數通過")
                 checks = outcome.get("checks")
@@ -430,4 +445,8 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         except (KeyError, ValueError, TypeError, RuntimeError):
             mark("資料欄位或行情 API 異常")
             continue   # no incomplete or unverified signal
+    if observation is True:
+        strong=[x for x in results if x.get("strategy_profile")!="C"]
+        early=[x for x in results if x.get("strategy_profile")=="C"]
+        results=strong+early[:2]
     return results, "真實行情條件掃描完成；候選不代表可成交"

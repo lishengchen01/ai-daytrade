@@ -15,4 +15,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m unittest v109.test_observation_alert_study -v
+      - run: python -m unittest v109.test_observation_alert_study v109.test_observation_pipeline -v
+      - run: node --test v109/test_observation_worker.cjs

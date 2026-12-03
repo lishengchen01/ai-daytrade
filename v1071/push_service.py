@@ -148,7 +148,7 @@ def create_app():
     return app
 
 
-def deliver(payload, *, allow_test=False, only_endpoint_sha256=None):
+def deliver(payload, *, allow_test=False, only_endpoint_sha256=None, allow_observation=False):
     """Only send app-owned minimal signal metadata through Apple Web Push.
 
     For the owner-only background workflow, enforce the single approved
@@ -156,6 +156,15 @@ def deliver(payload, *, allow_test=False, only_endpoint_sha256=None):
     Existing connection-test API remains unchanged.
     """
     test = allow_test and payload.get("type") == "connection-test" and payload.get("test") is True
+    observation=payload.get("type")=="strategy-observation"
+    if observation:
+        from v108.coverage_release import observation_allowed
+        from v1071.strategy import TW
+        if (allow_observation is not True or not observation_allowed(datetime.now(TW))
+                or payload.get("strategyProfile")!="C"):
+            return 0
+    elif not test and payload.get("strategyProfile") not in (None,"B"):
+        return 0
     if not test:
         # Never allow unscoped non-test alerts, even if an old process sets
         # the legacy YES environment flag. Only our owner-bound Windows
@@ -166,7 +175,7 @@ def deliver(payload, *, allow_test=False, only_endpoint_sha256=None):
             return 0
         if (os.environ.get("WEBPUSH_DERIVED_SIGNAL_ALLOWED") != "YES" or
             payload.get("schema") != "daytrade-push-v1" or
-            payload.get("type") != "strategy-signal" or
+            payload.get("type") not in ("strategy-signal","strategy-observation") or
             payload.get("verified") is not True or payload.get("sample") is not False or
             payload.get("direction") not in ("LONG_CONDITIONS", "SHORT_CONDITIONS") or
             not (isinstance(payload.get("symbol"), str) and payload["symbol"].isdigit()) or
@@ -176,8 +185,12 @@ def deliver(payload, *, allow_test=False, only_endpoint_sha256=None):
         try:
             t = datetime.fromisoformat(payload["issuedAt"].replace("Z", "+00:00"))
             age = (datetime.now(timezone.utc) - t.astimezone(timezone.utc)).total_seconds()
-            if age < 0 or age > 90:
+            if t.tzinfo is None or age < 0 or age > 90:
                 return 0
+            if observation:
+                expected=t.astimezone(TW).date().isoformat()+":"+payload["symbol"]+":"+payload["direction"]+":C"
+                if payload["signalId"]!=expected:
+                    return 0
         except (ValueError, TypeError, OverflowError):
             return 0
     if not os.environ.get("VAPID_PRIVATE_KEY_PATH") or not os.environ.get("VAPID_SUBJECT"):
