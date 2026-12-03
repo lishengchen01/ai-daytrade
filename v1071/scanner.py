@@ -267,7 +267,7 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None, *
     return 0
 
 
-def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False):
+def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False, m1_research=False):
     """Return only research judgments, with optional aggregate rejection counts.
 
     Diagnostics are anonymized counts by gate, not raw quote or per-stock data.
@@ -404,6 +404,10 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
                 "eligibility": {symbol: {"date": today, "buy_then_sell": buy_ok, "sell_then_buy": short_ok}},
                 "licensed_private_use": True, "sample": False,
             }
+            if m1_research is True:
+                from v108.m1_patterns import probe
+                for label, count in probe(symbol,q,bars,context,checked_at).items():
+                    mark(label,count)
             outcome = (evaluate_balanced_candidate if balanced else evaluate)(symbol, q, bars, p["volume"], context, checked_at)
             directions = {"BALANCED_LONG_PREVIEW": "LONG_CONDITIONS", "BALANCED_SHORT_PREVIEW": "SHORT_CONDITIONS"} if balanced else {"LONG_CONDITIONS": "LONG_CONDITIONS", "SHORT_CONDITIONS": "SHORT_CONDITIONS"}
             if outcome["direction"] in directions:

@@ -22,6 +22,7 @@ class TestRuntime(unittest.TestCase):
         self.now=NOW-timedelta(seconds=60);self.t=0;self.g=(NOW.date().isoformat(),profile,mode);self.sent=[]
         def audit(c,**kw):return audit_once(c,daily=DAILY,**kw)
         def dispatch(r,**kw):
+            self.assertTrue(kw.pop("release_guard")())
             self.sent.extend(prepare_private_push_payloads(r["verified_signals"],**kw))
             return dict(push_mode="FIXTURE_ONLY",push_ready_count=len(self.sent),attempted_alerts=0,notifications_sent=0)
         self.client=client or Complete()
@@ -60,6 +61,35 @@ class TestRuntime(unittest.TestCase):
         self.make(Fail(),"private-alerts");self.advance(60)
         self.assertEqual(self.r.tick()["status"],"blocked_or_overrun");self.assertEqual(self.sent,[])
         self.advance(30);self.assertEqual(self.r.tick()["status"],"already_evaluated")
+    def test_independent_shadow_same_data_and_no_order_admission(self):
+        class Cross(Complete):
+            def minute_candles(self,s):
+                x=super().minute_candles(s)
+                x["data"][-1].update(high=107.1,close=107.)
+                return x
+        self.make(Cross(),"shadow");self.advance(60)
+        o=self.r.tick()
+        self.assertEqual(o["status"],"m1_shadow_completed")
+        self.assertEqual(o["gate_counts"]["M1獨立結構突破研究"],5)
+        self.assertEqual(o["gate_counts"]["M1研究方向及資格核對通過"],5)
+        self.assertEqual(o["gate_counts"]["M1研究未取得成本帳戶禁止核准"],5)
+        self.assertEqual(self.sent,[])
+        self.make(Cross(),"private-alerts");self.advance(60)
+        self.assertNotIn("M1獨立結構突破研究",self.r.tick()["gate_counts"])
+    def test_dispatch_release_guard_rechecks(self):
+        from v108.test_local_dispatch import PrivateDispatchTests
+        f=PrivateDispatchTests("test_true_local_optin_and_subscriber_required")
+        f.setUp()
+        try:
+            f._write_config();f._prepare_local_device()
+            from unittest.mock import Mock
+            send=Mock(return_value=1)
+            out=f._dispatch(delivery=send,release_guard=lambda:False)
+            self.assertEqual(out["attempted_alerts"],0);send.assert_not_called()
+            calls=iter((True,True,False))
+            out=f._dispatch(delivery=send,release_guard=lambda:next(calls))
+            self.assertEqual(out["attempted_alerts"],0);send.assert_not_called()
+        finally:f.doCleanups()
     def test_marker_guards_and_dec4_protection(self):
         with tempfile.TemporaryDirectory() as d:
             p=Path(d)/"m1.json";now=NOW.replace(day=7)

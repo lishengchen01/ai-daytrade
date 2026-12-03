@@ -106,7 +106,8 @@ class M1Runtime:
                 # Keep original 5+2 rotation cadence and gates, only reevaluate
                 # each closed minute. No broadened profile or grade mapping.
                 index=(slot.hour*60+slot.minute-547)//5
-                result=self.audit(r,now=now,coverage_slot=index,balanced=g[1]=="B",clock=self.wall)
+                result=self.audit(r,now=now,coverage_slot=index,balanced=g[1]=="B",clock=self.wall,
+                                  m1_research=g[2]=="shadow")
             except Exception:
                 return state("blocked_or_error",r)
             if r.blocked or not r.within() or self.grant(self.wall())!=g:
@@ -122,7 +123,13 @@ class M1Runtime:
                 return state("m1_shadow_completed",r,len(verified),diag)
             self.settings()
             if not r.within() or self.grant(self.wall())!=g:return state("blocked_or_overrun",r)
-            push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B")
+            def release_guard():
+                try:
+                    self.settings()
+                    return r.within() and self.grant(self.wall())==g
+                except Exception:
+                    return False
+            push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B",release_guard=release_guard)
             return state("completed",r,len(verified),diag,push)
         finally:
             self.lock.release()

@@ -15,7 +15,7 @@ from .scanner import scan_real
 TW = ZoneInfo("Asia/Taipei")
 
 
-def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=False, clock=None):
+def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=False, clock=None, m1_research=False):
     now = (now or datetime.now(TW)).astimezone(TW)
     if now.weekday() > 4 or not (time(9, 7) <= now.time() <= time(13, 20)):
         return {"status": "outside_market", "signals": [], "requests": 0}
@@ -35,6 +35,7 @@ def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=Fal
             config, client=client, now=now, daily=daily,
             diagnostics=diagnostics,
             **({"clock": clock} if clock is not None else {}),
+            **({"m1_research": True} if m1_research is True else {}),
             **({"coverage_slot": coverage_slot} if coverage_slot is not None else {}),
             **({"balanced": True} if balanced is True else {}),
         )
