@@ -1,0 +1,20 @@
+name: B notification label release
+on:
+  pull_request:
+    paths:
+      - 'sw.js'
+      - 'tests/test_balanced_worker.cjs'
+      - '.github/workflows/balanced-worker-ci.yml'
+      - '.github/workflows/deploy-ui.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/test_balanced_worker.cjs
+      - run: grep -q 'daytrade-v10732' sw.js && grep -q 'daytrade-v10732' .github/workflows/deploy-ui.yml
