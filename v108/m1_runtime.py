@@ -71,6 +71,7 @@ class M1Runtime:
         self.settings=settings;self.audit=audit;self.dispatch=dispatch;self.aggregate=aggregate
         self.times=deque();self.last=None;self.last_mono=-math.inf;self.lock=Lock()
         self.not_before=self.clock()+WINDOW
+        self.logical_peak=0
     def clock(self):
         t=self.mono()
         if not numeric(t) or t<self.last_mono:raise Blocked("monotonic failure")
@@ -81,6 +82,15 @@ class M1Runtime:
         while self.times and t-self.times[0]>=WINDOW:self.times.popleft()
         if t<self.not_before or len(self.times)>=LIMIT:raise Blocked("budget")
         self.times.append(t)
+        self.logical_peak=max(self.logical_peak,len(self.times))
+    def measurement(self):
+        # A fixture or unsupported client is explicitly unavailable.
+        try:
+            m=self.client.request_metrics()
+            from .m1_metrics import valid_counters
+            return dict(m) if valid_counters(m) else None
+        except Exception:
+            return None
     def tick(self):
         now=self.wall().astimezone(TW)
         def state(status,r=None,q=0,diag=None,push=None):
@@ -90,6 +100,7 @@ class M1Runtime:
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
+                    **({"m1_measurement":r.metrics()} if r else {}),
                     **(push or {"push_mode":"SHADOW_DISABLED","push_ready_count":0,
                                  "attempted_alerts":0,"notifications_sent":0})}
         if not self.lock.acquire(False):return state("busy")
@@ -138,6 +149,14 @@ class Round:
     def __init__(self,owner,slot,began):
         self.o=owner;self.slot=slot;self.began=began
         self.requests=0;self.reused=0;self.invalid_bars=0;self.groups={};self.blocked=False
+        self.before=owner.measurement()
+    def metrics(self):
+        from .m1_metrics import round_metrics
+        try:
+            elapsed=int((self.o.clock()-self.began)*1000)
+        except Exception:
+            elapsed=None
+        return round_metrics(self.before,self.o.measurement(),elapsed,self.requests,self.o.logical_peak)
     @property
     def requests_made(self):return self.requests
     def within(self):
