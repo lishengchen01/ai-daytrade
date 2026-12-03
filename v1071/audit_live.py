@@ -15,7 +15,7 @@ from .scanner import scan_real
 TW = ZoneInfo("Asia/Taipei")
 
 
-def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=False):
+def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=False, observation=False):
     now = (now or datetime.now(TW)).astimezone(TW)
     if now.weekday() > 4 or not (time(9, 7) <= now.time() <= time(13, 20)):
         return {"status": "outside_market", "signals": [], "requests": 0}
@@ -25,6 +25,11 @@ def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=Fal
         "broker_permission_verified": True,
         "broker_sell_first_verified": True,
     }
+    if observation is True:
+        from v108.coverage_release import observation_allowed
+        if not balanced or not observation_allowed(now):
+            raise ValueError("observation authorization not verified")
+        config["observation_private_use_confirmed"]=True
     # In this CLI, personal-use acknowledgement is set ONLY for the one-shot
     # process; no environment variable, registry or file is persisted.
     prior = os.environ.get("FUGLE_PRIVATE_USE_CONFIRMED")
@@ -36,6 +41,7 @@ def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=Fal
             diagnostics=diagnostics,
             **({"coverage_slot": coverage_slot} if coverage_slot is not None else {}),
             **({"balanced": True} if balanced is True else {}),
+            **({"observation": True} if observation is True else {}),
         )
     finally:
         if prior is None:
@@ -50,7 +56,8 @@ def audit_once(client, now=None, daily=None, *, coverage_slot=None, balanced=Fal
                 and all(s["checks"].values())]
     return {
         "status": "completed",
-        "signals": [(s["symbol"], s["direction"]) for s in accepted],
+        "signals": [(s["symbol"], s["direction"]) for s in accepted if s.get("strategy_profile")!="C"],
+        "observation_count": sum(s.get("strategy_profile")=="C" for s in accepted),
         "verified_signals": accepted,
         "reason": reason,
         "requests": getattr(client, "requests_made", None),

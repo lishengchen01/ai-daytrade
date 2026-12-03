@@ -123,6 +123,11 @@ def _reserve_attempt(payload, *, db_path=LOCAL_DB, now=None):
             "SELECT 1 FROM sent WHERE signal_id=?", (signal_id,)
         ).fetchone():
             return False
+        if payload.get("type")=="strategy-observation":
+            strong=signal_id.removesuffix(":C")
+            if (db.execute("SELECT 1 FROM local_dispatch_attempts WHERE signal_id=?",(strong,)).fetchone()
+                    or (already_sent and db.execute("SELECT 1 FROM sent WHERE signal_id=?",(strong,)).fetchone())):
+                return False
         cursor = db.execute(
             "INSERT OR IGNORE INTO local_dispatch_attempts(signal_id,reserved_at)"
             " VALUES(?,?)", (signal_id, stamp)
@@ -141,7 +146,7 @@ def _record_provider_acceptance(signal_id, accepted, *, db_path=LOCAL_DB):
 
 def dispatch_from_private_audit(
     audit_result, *, now=None, config_path=OPT_IN, private_root=PRIVATE_ROOT,
-    delivery=None, clock_source=None, allow_balanced=False
+    delivery=None, clock_source=None, allow_balanced=False, allow_observation=False
 ):
     """Return ONLY aggregate metadata; never store individual quote payloads.
 
@@ -158,8 +163,10 @@ def dispatch_from_private_audit(
     if not isinstance(audit_result, dict) or audit_result.get("status") != "completed":
         return out
     now = (now or datetime.now(TW)).astimezone(TW)
+    from .coverage_release import observation_allowed
+    c_allowed=allow_observation is True and observation_allowed(now)
     prepared = prepare_private_push_payloads(
-        audit_result.get("verified_signals", []), now=now, allow_balanced=allow_balanced
+        audit_result.get("verified_signals", []), now=now, allow_balanced=allow_balanced, allow_observation=c_allowed
     )
     out["push_ready_count"] = len(prepared)
     cfg = _config(config_path)
@@ -182,7 +189,8 @@ def dispatch_from_private_audit(
         # backend must reject changed/additional rows read from SQLite.
         from v1071.push_service import deliver
         delivery = lambda payload: deliver(
-            payload, only_endpoint_sha256=cfg["device_sha256"]
+            payload, only_endpoint_sha256=cfg["device_sha256"],
+            **({"allow_observation": True} if payload.get("type")=="strategy-observation" and c_allowed else {})
         )
     with _temporary_private_delivery_environment(cfg, root=private_root):
         for payload in prepared:
@@ -202,6 +210,8 @@ def dispatch_from_private_audit(
                 current_cfg["device_sha256"] != cfg["device_sha256"] or
                 not owner_device_matches(private_root, cfg["device_sha256"])):
                 break
+            if payload.get("type")=="strategy-observation" and not observation_allowed(check_at):
+                continue
             if not _reserve_attempt(
                 payload, db_path=private_root / "push.sqlite3", now=check_at
             ):
