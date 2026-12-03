@@ -15,10 +15,10 @@ self.addEventListener('push', event => {
   if (!test && !verified && !observation) return;
   const time = Date.parse(payload.issuedAt);
   if (!Number.isFinite(time) || time > Date.now() + 10000 ||
-      Date.now() - time > (observation ? 90000 : 120000)) return;
+      Date.now() - time > (test ? 120000 : 90000)) return;
   const balanced = payload.strategyProfile === 'B';
   if (!test && !observation && payload.strategyProfile !== undefined && !balanced) return;
-  if (observation && time > Date.now()) return;
+  if (!test && time > Date.now()) return;
   const title = test ? '智慧當沖｜私人遠端推播測試' :
     observation ? '智慧當沖｜C級'+(payload.direction==='LONG_CONDITIONS'?'偏多':'偏空')+'觀察提醒' :
     (balanced ? '智慧當沖｜B級平衡版' : '智慧當沖｜') + (payload.direction === 'LONG_CONDITIONS' ? '做多條件候選' : '做空條件候選');

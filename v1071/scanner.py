@@ -424,7 +424,7 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             if outcome["direction"] in directions:
                 # Deliberately do not export raw market data, prices or candles.
                 results.append({"symbol": symbol, "direction": directions[outcome["direction"]],
-                                "at": checked_at.isoformat(), "reason": "經核實五分鐘K、量能、VWAP、突破回踩及大盤族群",
+                                "at": checked_at.isoformat(), "reason": "突破觀察，回踩及進場未確認" if profile=="C" else "經核實五分鐘K、量能、VWAP、突破回踩及大盤族群",
                                 "checks": outcome["checks"], "sample": False,
                                 **({"strategy_profile": profile} if profile!="A" else {})})
                 mark("觀察條件通過" if profile=="C" else "完整多空條件通過")
