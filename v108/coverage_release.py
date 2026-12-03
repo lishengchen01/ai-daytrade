@@ -33,3 +33,30 @@ def selected_slot(now, path=OPT_IN):
             or cfg.get("trading_date") != now.date().isoformat()):
         return None
     return (now.hour * 60 + now.minute - (9 * 60 + 7)) // 5
+
+
+BALANCED_OPT_IN = ROOT / "balanced-v109-opt-in.json"
+BALANCED_TRIAL_DATE = "2026-12-04"
+
+def selected_balanced_slot(now, path=BALANCED_OPT_IN):
+    """Separate, explicitly activated single-day B trial; absent means A."""
+    if not isinstance(now, datetime) or now.tzinfo is None:
+        return None
+    if (now.utcoffset() != timedelta(hours=8) or now.weekday() >= 5
+            or now.date().isoformat() != BALANCED_TRIAL_DATE
+            or not time(9,7) <= now.time() <= time(13,20)):
+        return None
+    try:
+        with Path(path).open("rb") as f:
+            raw = f.read(1025)
+        if len(raw)>1024:
+            return None
+        cfg=json.loads(raw)
+    except (OSError,ValueError,UnicodeError):
+        return None
+    if (not isinstance(cfg,dict) or set(cfg)!={"schema","enabled","trading_date"}
+            or cfg.get("schema")!="balanced-v109-one-session"
+            or cfg.get("enabled") is not True
+            or cfg.get("trading_date")!=BALANCED_TRIAL_DATE):
+        return None
+    return (now.hour*60+now.minute-(9*60+7))//5

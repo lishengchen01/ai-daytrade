@@ -19,7 +19,7 @@ from v1071.audit_live import audit_once
 from v1071.fugle import FugleClient
 from .key_store import load_key, SecretStoreError
 from .local_dispatch import dispatch_from_private_audit
-from .coverage_release import selected_slot
+from .coverage_release import selected_slot, selected_balanced_slot
 
 TW = ZoneInfo("Asia/Taipei")
 VERSION = "V1.08.2-shadow"
@@ -61,26 +61,30 @@ def _safe_aggregate(diag):
     }
 
 
-def scan_summary(client, now=None, audit=audit_once, clock_source=None, *, coverage_slot=None):
+def scan_summary(client, now=None, audit=audit_once, clock_source=None, *, coverage_slot=None, balanced=False):
     now = (now or datetime.now(TW)).astimezone(TW)
     if not is_market_session(now):
         return {"version": VERSION, "checked_at": now.isoformat(),
                 "status": "outside_session", "qualified_count": 0,
                 "requests": 0, "gate_counts": {}}
-    result = audit(client, now=now, **({"coverage_slot": coverage_slot} if coverage_slot is not None else {}))
+    if balanced is True and coverage_slot is None:
+        raise ValueError("balanced requires bounded coverage")
+    result = audit(client, now=now, **({"coverage_slot": coverage_slot} if coverage_slot is not None else {}),
+                   **({"balanced": True} if balanced is True else {}))
     # The post-network-request clock is injectable for deterministic CI tests.
     checked_at = (clock_source or (lambda: datetime.now(TW)))().astimezone(TW)
     # No new HTTP endpoint: the *local* delivery module uses only the
     # in-memory verified audit output. In the default unconfigured state it
     # returns SHADOW_DISABLED without importing/calling Apple Web Push.
-    push = dispatch_from_private_audit(result, now=checked_at)
+    push = dispatch_from_private_audit(result, now=checked_at,
+                                      **({'allow_balanced': True} if balanced is True else {}))
     return {
         "version": VERSION,
         "checked_at": checked_at.isoformat(),
         "status": result.get("status", "unknown"),
         "qualified_count": len(result.get("signals", [])),
         "requests": result.get("requests"),
-        "coverage_mode": "candidate_5_plus_2" if coverage_slot is not None else "original_5",
+        "coverage_mode": "balanced_B_trial" if balanced is True else ("candidate_5_plus_2" if coverage_slot is not None else "original_5"),
         "gate_counts": _safe_aggregate(result.get("diagnostics")),
         **push,
     }
@@ -149,7 +153,9 @@ def run_forever():
                 try:
                     read_settings()
                     client = FugleClient(key=load_key())
-                    state = scan_summary(client, now=now, coverage_slot=selected_slot(now))
+                    bslot = selected_balanced_slot(now)
+                    state = scan_summary(client, now=now, coverage_slot=bslot if bslot is not None else selected_slot(now),
+                                         balanced=bslot is not None)
                 except Exception as exc:
                     # Log ERROR TYPE only. Never include exceptions' string,
                     # market payload, token, API key, or individual tickers.

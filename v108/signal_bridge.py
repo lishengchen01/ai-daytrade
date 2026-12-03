@@ -15,6 +15,7 @@ REQUIRED_CHECKS = frozenset((
     "breakout_retest", "daytrade_qualification",
     "private_license_acknowledged",
 ))
+BALANCED_CHECKS = (REQUIRED_CHECKS - {'gap2to4','close_end_wick20pct','first5m_volume10pct'}) | {'balanced_gap1to5','balanced_end_wick30pct','balanced_first5m_volume5pct'}
 ALLOWED_DIRECTIONS = frozenset(("LONG_CONDITIONS", "SHORT_CONDITIONS"))
 MAX_AGE = timedelta(seconds=90)
 
@@ -31,7 +32,7 @@ def _verified_time(value):
         return None
 
 
-def prepare_private_push_payloads(signals, *, now=None):
+def prepare_private_push_payloads(signals, *, now=None, allow_balanced=False):
     """Validate a fully verified scan, fail closed, keep data in memory only.
 
     No raw quotes, candles, prices, API keys or subscription details are
@@ -51,12 +52,17 @@ def prepare_private_push_payloads(signals, *, now=None):
         direction = signal.get("direction")
         checks = signal.get("checks")
         t = _verified_time(signal.get("at"))
+        profile = signal.get("strategy_profile", "A")
+        if profile not in ("A", "B") or (profile == "B" and allow_balanced is not True):
+            continue
+        required = BALANCED_CHECKS if profile == "B" else REQUIRED_CHECKS
         if (signal.get("sample") is not False or
             direction not in ALLOWED_DIRECTIONS or
             not isinstance(symbol, str) or
             not re.fullmatch(r"[0-9]{4,6}", symbol) or
             not isinstance(checks, dict) or
-            any(checks.get(name) is not True for name in REQUIRED_CHECKS) or
+            any(checks.get(name) is not True for name in required) or
+            (profile == 'B' and set(checks) != BALANCED_CHECKS) or
             any(value is not True for value in checks.values()) or
             t is None or t.date() != now.date() or
             t > now or now - t > MAX_AGE or
@@ -71,6 +77,7 @@ def prepare_private_push_payloads(signals, *, now=None):
             "type": "strategy-signal", "verified": True, "sample": False,
             "symbol": symbol, "direction": direction,
             "signalId": signal_id, "issuedAt": t.isoformat(),
+            **({"strategyProfile": "B"} if profile == "B" else {}),
         })
     return accepted
 
