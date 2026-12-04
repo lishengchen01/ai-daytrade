@@ -111,6 +111,8 @@ class PrivateDispatchTests(unittest.TestCase):
             self.assertEqual(os.environ["VAPID_SUBJECT"], "original")
         self.assertEqual(first["attempted_alerts"], 1)
         self.assertEqual(second["attempted_alerts"], 0)
+        self.assertEqual(second["push_duplicate_reservation"], 1)
+        self.assertEqual(first["push_duplicate_reservation"], 0)
         self.assertEqual(len(delivered), 1)
         self.assertEqual(
             delivered[0]["signalId"], "2026-11-27:6148:LONG_CONDITIONS")
@@ -126,6 +128,7 @@ class PrivateDispatchTests(unittest.TestCase):
             raise ConnectionError("temporary simulated failure")
         first = self._dispatch(delivery=fail)
         self.assertEqual(first["notifications_sent"], 0)
+        self.assertEqual(first["push_provider_no_acceptance"], 1)
         self.assertEqual(first["attempted_alerts"], 1)
         second = self._dispatch(delivery=lambda p: 1)
         self.assertEqual(second["attempted_alerts"], 0)
@@ -144,6 +147,7 @@ class PrivateDispatchTests(unittest.TestCase):
         self.assertEqual(out["push_ready_count"], 1)
         self.assertEqual(out["attempted_alerts"], 0)
         self.assertFalse(delivery_count)
+        self.assertEqual(out["push_expired_before_send"], 1)
 
     def test_bad_source_or_fake_or_missing_checks_never_delivers(self):
         self._write_config()
@@ -196,6 +200,7 @@ class PrivateDispatchTests(unittest.TestCase):
                 delivery=lambda p: self.fail("revoked before sending"))
         self.assertEqual(out["push_mode"], MODE_LIVE)
         self.assertEqual(out["attempted_alerts"], 0)
+        self.assertEqual(out["push_owner_check_interrupted"], 1)
 
     def test_malformed_config_is_blocked(self):
         self._prepare_local_device()

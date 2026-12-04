@@ -154,6 +154,10 @@ def dispatch_from_private_audit(
         "push_ready_count": 0,
         "notifications_sent": 0,
         "attempted_alerts": 0,
+        "push_expired_before_send": 0,
+        "push_duplicate_reservation": 0,
+        "push_owner_check_interrupted": 0,
+        "push_provider_no_acceptance": 0,
     }
     if not isinstance(audit_result, dict) or audit_result.get("status") != "completed":
         return out
@@ -194,6 +198,7 @@ def dispatch_from_private_audit(
                 or check_at.weekday() >= 5
                 or not time(9, 7) <= check_at.time() <= time(13, 20)
                 or issued > check_at or check_at - issued > MAX_AGE):
+                out["push_expired_before_send"] += 1
                 continue
             # Re-check opt-in and same sole device immediately before each
             # reservation; never send after an obvious revocation or change.
@@ -201,10 +206,12 @@ def dispatch_from_private_audit(
             if (current_cfg is None or
                 current_cfg["device_sha256"] != cfg["device_sha256"] or
                 not owner_device_matches(private_root, cfg["device_sha256"])):
+                out["push_owner_check_interrupted"] += 1
                 break
             if not _reserve_attempt(
                 payload, db_path=private_root / "push.sqlite3", now=check_at
             ):
+                out["push_duplicate_reservation"] += 1
                 continue
             out["attempted_alerts"] += 1
             try:
@@ -213,6 +220,8 @@ def dispatch_from_private_audit(
             except Exception:
                 accepted = 0
             out["notifications_sent"] += accepted
+            if accepted == 0:
+                out["push_provider_no_acceptance"] += 1
             try:
                 _record_provider_acceptance(
                     payload["signalId"], accepted,

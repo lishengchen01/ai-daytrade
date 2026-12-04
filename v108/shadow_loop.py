@@ -79,6 +79,9 @@ def scan_summary(client, now=None, audit=audit_once, clock_source=None):
         "status": result.get("status", "unknown"),
         "qualified_count": len(result.get("signals", [])),
         "requests": result.get("requests"),
+        "fugle_http_success": getattr(client, "health_success", None),
+        "fugle_http_error": getattr(client, "health_error", None),
+        "fugle_rate_limited": getattr(client, "health_rate_limited", None),
         "gate_counts": _safe_aggregate(result.get("diagnostics")),
         **push,
     }

@@ -76,7 +76,7 @@ def create_app():
             resp.headers["Access-Control-Allow-Origin"] = ORIGIN
             resp.headers["Vary"] = "Origin"
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
-            resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-Health-Device"
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -100,6 +100,18 @@ def create_app():
     @app.get("/api/v1/health")
     def health():
         return jsonify(status="online", mode="private-research", place_order=False)
+
+    @app.get("/api/v1/operational-health")
+    def operational_health():
+        # Independent read-only credential; existing push routes are unchanged.
+        from v108.operational_health import ROOT, authorized, snapshot
+        from v108.local_dispatch import owner_device_matches
+        header = request.headers.get("Authorization", "")
+        if _auth() or not header.startswith("Bearer ") or not authorized(
+                ROOT, header[7:], request.headers.get("X-Health-Device", ""),
+                owner_device_matches):
+            return jsonify(error="not_authorized"), 401
+        return jsonify(snapshot(ROOT))
 
     @app.get("/api/v1/vapid-public-key")
     def vapid_public_key():
