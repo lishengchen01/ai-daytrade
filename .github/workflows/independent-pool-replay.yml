@@ -1,0 +1,23 @@
+name: Independent pool and shared replay
+on:
+  pull_request:
+    paths:
+      - 'v109/independent_pool.py'
+      - 'v109/shared_replay.py'
+      - 'v109/test_independent_pool_replay.py'
+      - '.github/workflows/independent-pool-replay.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-only:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install tzdata
+      - run: python -m unittest v109.test_coverage_strategy_study v109.test_smc_ob_study v109.test_independent_pool_replay -v
