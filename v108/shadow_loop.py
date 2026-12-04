@@ -19,6 +19,7 @@ from v1071.audit_live import audit_once
 from v1071.fugle import FugleClient
 from .key_store import load_key, SecretStoreError
 from .local_dispatch import dispatch_from_private_audit
+from .coverage_release import selected_slot
 
 TW = ZoneInfo("Asia/Taipei")
 VERSION = "V1.08.2-shadow"
@@ -60,13 +61,13 @@ def _safe_aggregate(diag):
     }
 
 
-def scan_summary(client, now=None, audit=audit_once, clock_source=None):
+def scan_summary(client, now=None, audit=audit_once, clock_source=None, *, coverage_slot=None):
     now = (now or datetime.now(TW)).astimezone(TW)
     if not is_market_session(now):
         return {"version": VERSION, "checked_at": now.isoformat(),
                 "status": "outside_session", "qualified_count": 0,
                 "requests": 0, "gate_counts": {}}
-    result = audit(client, now=now)
+    result = audit(client, now=now, **({"coverage_slot": coverage_slot} if coverage_slot is not None else {}))
     # The post-network-request clock is injectable for deterministic CI tests.
     checked_at = (clock_source or (lambda: datetime.now(TW)))().astimezone(TW)
     # No new HTTP endpoint: the *local* delivery module uses only the
@@ -79,6 +80,7 @@ def scan_summary(client, now=None, audit=audit_once, clock_source=None):
         "status": result.get("status", "unknown"),
         "qualified_count": len(result.get("signals", [])),
         "requests": result.get("requests"),
+        "coverage_mode": "candidate_5_plus_2" if coverage_slot is not None else "original_5",
         "gate_counts": _safe_aggregate(result.get("diagnostics")),
         **push,
     }
@@ -147,7 +149,7 @@ def run_forever():
                 try:
                     read_settings()
                     client = FugleClient(key=load_key())
-                    state = scan_summary(client, now=now)
+                    state = scan_summary(client, now=now, coverage_slot=selected_slot(now))
                 except Exception as exc:
                     # Log ERROR TYPE only. Never include exceptions' string,
                     # market payload, token, API key, or individual tickers.
