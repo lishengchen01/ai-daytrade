@@ -4,6 +4,7 @@ on:
     paths:
       - "fetch_quotes.py"
       - "stamp_public_home.py"
+      - "public_release_guard.py"
       - ".github/workflows/deploy-ui.yml"
       - "tests/test_public_quotes.py"
       - ".github/workflows/quotes.yml"
@@ -24,6 +25,25 @@ jobs:
         run: |
           python -m unittest discover -s tests -p 'test_public_quotes.py' -v
           python stamp_public_home.py selftest
+          python public_release_guard.py selftest
+      - name: Ensure daily release safety precedes artifact upload
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          s = Path(".github/workflows/quotes.yml").read_text()
+          checks = ["python public_release_guard.py selftest",
+                    "python fetch_quotes.py",
+                    "python public_release_guard.py daily",
+                    "python stamp_public_home.py site",
+                    "uses: actions/upload-pages-artifact@v3"]
+          positions = [s.index(x) for x in checks]
+          assert positions == sorted(positions)
+          assert "group: daytrade-public-pages" in s
+          assert "cancel-in-progress: false" in s
+          assert "needs: quotes" in s
+          assert "continue-on-error" not in s
+          print("DAILY RELEASE GUARD ORDER VERIFIED")
+          PY
 
   incident-live-validation:
     if: github.event_name == 'pull_request' && github.head_ref == 'candidate/p0-authorized-csv-20261130'
