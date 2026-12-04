@@ -7,6 +7,7 @@ from datetime import datetime, time, timedelta
 from pathlib import Path
 from copy import deepcopy
 from threading import Lock
+from time import sleep
 import json
 import math
 from v1071.strategy import TW,candle_time,numeric
@@ -14,6 +15,8 @@ from v1071.strategy import TW,candle_time,numeric
 LIMIT=45
 WINDOW=60
 DEADLINE=50
+MAX_BUDGET_WAIT=10.0  # total per round; not a retry
+REQUEST_HEADROOM=12.0
 ROOT=Path.home()/".ai-daytrade-private"
 M1_OPT_IN=ROOT/"m1-v109-opt-in.json"
 FIRST_POSSIBLE="2026-12-07"
@@ -69,9 +72,10 @@ def closed_bars(payload,symbol,slot):
     return {**payload,"data":[by[t] for t in expected]}
 
 class M1Runtime:
-    def __init__(self,*,client,wall,monotonic,grant,settings,audit,dispatch,aggregate):
+    def __init__(self,*,client,wall,monotonic,grant,settings,audit,dispatch,aggregate,sleeper=sleep):
         self.client=client;self.wall=wall;self.mono=monotonic;self.grant=grant
         self.settings=settings;self.audit=audit;self.dispatch=dispatch;self.aggregate=aggregate
+        self.sleeper=sleeper
         self.times=deque();self.last=None;self.last_mono=-math.inf;self.lock=Lock()
         self.not_before=self.clock()+WINDOW
         self.early_clean=0;self.early_last=None
@@ -96,6 +100,8 @@ class M1Runtime:
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
+                    "m1_budget_wait_ms":int(r.waited*1000) if r else 0,
+                    "m1_block_reason":r.block_reason if r else None,
                     **({"m1_early_clean":self.early_clean,"m1_native_peak":r.native_peak,
                         "m1_elapsed_ms":r.elapsed_ms(),"m1_complete_candle_sets":r.complete_bars} if r and r.slot.date().isoformat()==EARLY_DAY else {}),
                     **(push or {"push_mode":"SHADOW_DISABLED","push_ready_count":0,
@@ -154,6 +160,7 @@ class Round:
         self.o=owner;self.slot=slot;self.began=began
         self.requests=0;self.reused=0;self.invalid_bars=0;self.groups={};self.blocked=False
         self.complete_bars=0;self.native_peak=0
+        self.waited=0.0;self.block_reason=None
         self.native_start=getattr(owner.client,"requests_made",None)
     def elapsed_ms(self):
         try:return int((self.o.clock()-self.began)*1000)
@@ -171,23 +178,57 @@ class Round:
             now=self.o.wall()
             return minute(now)==self.slot and now.astimezone(TW).time()<=time(13,20) and self.o.clock()-self.began<DEADLINE
         except (ValueError,Blocked):return False
+    def _wait_capacity(self):
+        # Reserve no request while waiting. Check both rolling windows; native
+        # timestamps may be slightly later than the logical reservations.
+        t=self.o.clock()
+        windows=[self.o.times]
+        from v1071.fugle import FugleClient
+        c=self.o.client
+        if type(c) is FugleClient and c.transport==c._http:
+            windows.append(c._request_times)
+        delay=0.0
+        for times in windows:
+            recent=[x for x in times if t-x<WINDOW]
+            if len(recent)>=LIMIT:
+                delay=max(delay,recent[-LIMIT]+WINDOW-t+0.025)
+        if delay<=0:return
+        remaining_minute=60-(self.o.wall()-self.slot).total_seconds()
+        remaining_round=DEADLINE-(t-self.began)
+        if (self.waited+delay>MAX_BUDGET_WAIT or
+            delay+REQUEST_HEADROOM>=min(remaining_minute,remaining_round)):
+            self.block_reason="rolling_budget_no_headroom"
+            raise Blocked("rolling budget cannot wait safely")
+        grant=self.o.grant(self.o.wall())
+        if grant is None:raise Blocked("grant unavailable")
+        self.o.sleeper(delay)
+        after=self.o.clock()
+        self.waited+=max(0.0,after-t)
+        if (after<t+delay-0.001 or self.waited>MAX_BUDGET_WAIT or
+            not self.within() or self.o.grant(self.o.wall())!=grant):
+            self.block_reason="budget_wait_interrupted"
+            raise Blocked("budget wait interrupted")
     def _call(self,name,*args,**kw):
         if self.blocked or not self.within():self.blocked=True;raise Blocked("late round")
         k=tuple(sorted(kw.items())) if name=="tickers" else None
         if k is not None and k in self.groups:
             self.reused+=1;return deepcopy(self.groups[k])
         try:
-            if self.requests>=LIMIT:raise Blocked("round budget")
+            if self.requests>=LIMIT:
+                self.block_reason="round_budget";raise Blocked("round budget")
+            self._wait_capacity()
             self.o.reserve();self.requests+=1
             data=getattr(self.o.client,name)(*args,**kw)
             times=getattr(self.o.client,"_request_times",None)
             if isinstance(times,deque):self.native_peak=max(self.native_peak,len(times))
         except Blocked:
+            self.block_reason=self.block_reason or "rolling_or_clock_guard"
             self.blocked=True;raise
         except Exception:
+            self.block_reason="transport_failure"
             self.blocked=True;self.o.not_before=self.o.clock()+WINDOW
             raise Blocked("transport failure") from None
-        if not self.within():self.blocked=True;raise Blocked("late response")
+        if not self.within():self.block_reason="late_response";self.blocked=True;raise Blocked("late response")
         if k is not None and isinstance(data,dict) and data.get("date")==self.slot.date().isoformat() and isinstance(data.get("data"),list):
             self.groups[k]=deepcopy(data)
         return data
