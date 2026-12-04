@@ -55,7 +55,10 @@ def patterns(payload, now):
     Volume rule is arbitrary initial fixture threshold, not calibrated.
     All outputs remain WAIT, with no live execution contract.
     """
-    snap=build_snapshot(payload,now)
+    return patterns_snapshot(build_snapshot(payload,now))
+
+def patterns_snapshot(snap):
+    """Reuse the same already-validated synthetic snapshot across paths."""
     base=evaluate(snap)
     m=snap.get(1)
     hits={side:list(names) for side,names in base["hypotheses"]}
