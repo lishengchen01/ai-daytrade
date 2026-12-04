@@ -43,6 +43,11 @@ def minute_plan(ranked, minute_index):
     """Two anchors and up to five rotating slots; no added per-round width.
     2+6*7=44 modeled calls; actual rolling 60s budget remains PR48's gate.
     """
+    if (type(ranked) is not tuple or len(ranked)>10000
+        or any(not isinstance(r,dict) or type(r.get("symbol")) is not str
+               or not r["symbol"].startswith("fixture-") for r in ranked)
+        or len({r["symbol"] for r in ranked})!=len(ranked)):
+        raise ValueError("unique synthetic ranked pool required")
     rows=rotation(ranked,minute_index,n=7,anchors=2)
     return {"candidates":tuple(rows),"modeled_request_bound":request_bound(len(rows)),
             "sample":True,"push_allowed":False,"place_order":False}
