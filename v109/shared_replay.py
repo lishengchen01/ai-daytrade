@@ -73,6 +73,8 @@ def _metrics(trades,initial,conflicts):
             "gross":sum(t["gross"] for t in trades),"cost":sum(t["cost"] for t in trades),
             "net":net,"expectancy":net/n if n else None,
             "expectancy_r":sum(t["net_r"] for t in trades)/n if n else None,
+            "profit_factor":sum(wins)/sum(losses) if losses else None,
+            "profit_factor_status":"defined" if losses else "no_losses" if wins else "no_wins_or_losses",
             "avg_win_loss":(sum(wins)/len(wins))/(sum(losses)/len(losses)) if wins and losses else None,
             "realized_max_drawdown_fraction":dd,"conflict_skips":conflicts}
 
@@ -92,7 +94,19 @@ def replay(payload,daily,end,a):
                     if datetime.fromisoformat(r["date"])<cutoff]}
         out=study(prefix,daily,cutoff)
         if out["hypotheses"]:events[i]=out["hypotheses"]
+    from v109.research_diagnostics import overlap
+    combined=_simulate(bars,events,a,"combined")
+    omitted={}
+    for p in PATHS:
+        filtered={i:tuple((side,tuple(n for n in names if n!=p))
+                         for side,names in groups if any(n!=p for n in names))
+                  for i,groups in events.items()}
+        alternative=_simulate(bars,filtered,a,"combined")
+        omitted[p]={"without_path":alternative,
+                    "net_delta_with_path":combined["net"]-alternative["net"],
+                    "trade_count_delta_with_path":combined["trades"]-alternative["trades"]}
     return {"sample":True,"direction":"WAIT","push_allowed":False,"place_order":False,
+            "signal_overlap":overlap(events),"leave_one_path_out":omitted,
             "per_path":{p:_simulate(bars,events,a,p) for p in PATHS},
-            "combined":_simulate(bars,events,a,"combined"),
+            "combined":combined,
             "closed_bars":len(bars),"signal_bars":len(events)}
