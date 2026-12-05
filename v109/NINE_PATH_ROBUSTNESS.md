@@ -1,0 +1,12 @@
+# Nine-path robustness candidate — research only
+
+Base PR53 edf46f5ecbdb1064c4344a697b6eca10da870543; all four base CI workflows confirmed successful. Resume the existing interrupted branch from deec7d88864fe613f3507ae974ea36efa4676a04. This adds two distinct pattern definitions, not two established statistical edges.
+
+8. Range mean reversion: low directional efficiency over an explicit trailing closed range, prior close at an outer edge, next candle rejecting that edge while staying strictly within the range and closing on the same half. No VWAP touch, outside sweep or breakout required. This replaces the planned redundant range-breakout variant.
+9. Sector rank rotation: target sector transitions to unique top/bottom rolling return rank among at least three aligned synthetic sector series, target return and latest stock move agree with side; ties and persistent leadership do not produce another transition. Sector affiliation is supplied by caller; not independently authenticated.
+
+Nine-path mode requires explicit benchmark, sector context and rule parameters. Prior five/seven paths remain available and unchanged. Each prefix reuses one stock snapshot; no additional live requests; all paths share combined same-symbol replay, 36 pairwise overlap comparisons, leave-one-out comparisons, and conflicting-side skip. Nine research definitions do not establish independent profits. No strategy promoted or eliminated based on synthetic results.
+
+Cost sensitivity freezes signals and execution assumptions, adds caller-specified adverse entry/exit bps to existing all-in cost, and compares results for each path and combined book. This is not a tick-accurate slippage/fill model or broker tax schedule. Forward windows use chronological trailing training windows and disjoint full test blocks, report incomplete tail separately. Frozen forward report checks identical rule parameters and replays held-out fixture sessions separately; no training, parameter selection, performance pooling, or actual out-of-sample market evidence. All outputs sample/WAIT; no dynamic weight, push, order or live deployment.
+
+Real historical archive preflight from PR53 remains read-only; actual lawful source access, calendar/auction/timestamp validation, data entitlement, cost/fill model and real replay remain blockers. PR45 portfolio integration, PR48 real-world quota acceptance, 90% full scan coverage, actual Windows/iPhone notification delivery and authorization remain separate. No changes to runtime, production safety caps or trial marker. No 539/Bingo changes.
