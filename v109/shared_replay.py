@@ -78,12 +78,11 @@ def _metrics(trades,initial,conflicts):
             "avg_win_loss":(sum(wins)/len(wins))/(sum(losses)/len(losses)) if wins and losses else None,
             "realized_max_drawdown_fraction":dd,"conflict_skips":conflicts}
 
-def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None):
+def prepare_events(payload,daily,end,*,benchmark=None,extra_rules=None,sector_payloads=None,target_sector=None,final_rules=None):
     """Only synthetic session prefix; five independent books plus a combined
     same-symbol book (same side grouped, opposite side conflicts skipped).
     No portfolio cash/margin model or cross-symbol reservation yet.
     """
-    validate(a)
     snap=build_snapshot(payload,end);daily_pair(daily,snap.closed_at.date())
     bars=snap.get(1);events={}
     paths=PATHS
@@ -94,6 +93,16 @@ def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None):
         bs=build_snapshot(benchmark,end)
         if tuple(b.start for b in bs.get(1))!=tuple(b.start for b in bars):raise ValueError('unaligned benchmark')
         paths=PATHS+EXTRA_PATHS
+    final_enabled=any(x is not None for x in (sector_payloads,target_sector,final_rules))
+    if final_enabled:
+        from v109.final_patterns import FINAL_PATHS,final_patterns,sector_snapshots,validate_final
+        if benchmark is None or any(x is None for x in (sector_payloads,target_sector,final_rules)):
+            raise ValueError("nine-path context incomplete")
+        validate_final(final_rules)
+        ss=sector_snapshots(sector_payloads,end)
+        if target_sector not in ss or any(tuple(b.start for b in x.get(1))!=tuple(b.start for b in bars) for x in ss.values()):
+            raise ValueError("unaligned sector context")
+        paths+=FINAL_PATHS
     # The prefix ends exactly at the signal bar close; the next bar is not
     # visible to the strategy. The final bar has no next-bar entry.
     for i in range(1,len(bars)):
@@ -107,7 +116,16 @@ def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None):
             bp=build_snapshot(benchmark,cutoff)
             for side,name in extra_patterns(sp,bp,extra_rules):
                 groups.setdefault(side,[]).append(name)
+        if final_enabled:
+            sectors=sector_snapshots(sector_payloads,cutoff)
+            for side,name in final_patterns(sp,sectors,target_sector,final_rules):
+                groups.setdefault(side,[]).append(name)
         if groups:events[i]=tuple((side,tuple(groups[side])) for side in ("LONG","SHORT") if side in groups)
+    return bars,events,paths
+
+def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None,sector_payloads=None,target_sector=None,final_rules=None):
+    validate(a)
+    bars,events,paths=prepare_events(payload,daily,end,benchmark=benchmark,extra_rules=extra_rules,sector_payloads=sector_payloads,target_sector=target_sector,final_rules=final_rules)
     from v109.research_diagnostics import overlap
     combined=_simulate(bars,events,a,"combined")
     omitted={}
