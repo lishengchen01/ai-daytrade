@@ -96,14 +96,16 @@ class M1Runtime:
                 self.early_clean=0;self.early_last=None
             return {"version":"V1.08.2-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
                     "status":status,"coverage_mode":"m1_trial",
+                    "scan_slot":(r.slot if r else minute(now)).isoformat(),
                     "qualified_count":q,"requests":r.requests if r else 0,
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
                     "m1_budget_wait_ms":int(r.waited*1000) if r else 0,
                     "m1_block_reason":r.block_reason if r else None,
-                    **({"m1_early_clean":self.early_clean,"m1_native_peak":r.native_peak,
-                        "m1_elapsed_ms":r.elapsed_ms(),"m1_complete_candle_sets":r.complete_bars} if r and r.slot.date().isoformat()==EARLY_DAY else {}),
+                    **({"m1_native_peak":r.native_peak,"m1_elapsed_ms":r.elapsed_ms(),
+                        "m1_complete_candle_sets":r.complete_bars} if r else {}),
+                    **({"m1_early_clean":self.early_clean} if r and r.slot.date().isoformat()==EARLY_DAY else {}),
                     **(push or {"push_mode":"SHADOW_DISABLED","push_ready_count":0,
                                  "attempted_alerts":0,"notifications_sent":0})}
         if not self.lock.acquire(False):return state("busy")
