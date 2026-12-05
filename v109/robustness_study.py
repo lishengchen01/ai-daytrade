@@ -55,12 +55,19 @@ def frozen_forward_report(sessions,a,*,train_size,test_size):
     validate(a)
     if not isinstance(sessions,(list,tuple)) or len(sessions)>60:
         raise ValueError("bounded synthetic session sequence required")
-    days=[]
+    days=[];rule_contract=None
     for s in sessions:
         if not isinstance(s,dict) or not isinstance(s.get("end"),datetime) or s["end"].utcoffset() is None:
             raise ValueError("aware session end required")
         if s.get("payload",{}).get("sample") is not True or s.get("daily",{}).get("sample") is not True:
             raise ValueError("synthetic session only")
+        context=s.get("context",{})
+        if not isinstance(context,dict):raise ValueError("context mapping required")
+        contract=(context.get("extra_rules"),context.get("final_rules"),
+                  context.get("target_sector"),context.get("benchmark") is not None,
+                  context.get("sector_payloads") is not None)
+        if rule_contract is None:rule_contract=contract
+        elif contract!=rule_contract:raise ValueError("rules must remain frozen across sessions")
         days.append(s["end"].astimezone(TW).date())
     plan=walk_forward_windows(days,train_size=train_size,test_size=test_size)
     byday=dict(zip(days,sessions));results=[]
