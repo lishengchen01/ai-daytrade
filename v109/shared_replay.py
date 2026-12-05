@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from v1071.strategy import numeric
 from v109.independent_m1_research import build_snapshot
-from v109.smc_ob_study import study,daily_pair,NAME
+from v109.smc_ob_study import study_snapshot,daily_pair,NAME
 
 PATHS=("opening_range_breakout","rolling_structure_breakout","relative_volume_breakout","bar_vwap_pullback",NAME)
 
@@ -78,7 +78,7 @@ def _metrics(trades,initial,conflicts):
             "avg_win_loss":(sum(wins)/len(wins))/(sum(losses)/len(losses)) if wins and losses else None,
             "realized_max_drawdown_fraction":dd,"conflict_skips":conflicts}
 
-def replay(payload,daily,end,a):
+def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None):
     """Only synthetic session prefix; five independent books plus a combined
     same-symbol book (same side grouped, opposite side conflicts skipped).
     No portfolio cash/margin model or cross-symbol reservation yet.
@@ -86,18 +86,32 @@ def replay(payload,daily,end,a):
     validate(a)
     snap=build_snapshot(payload,end);daily_pair(daily,snap.closed_at.date())
     bars=snap.get(1);events={}
+    paths=PATHS
+    if (benchmark is None)!=(extra_rules is None):raise ValueError('paired benchmark and rules required')
+    if benchmark is not None:
+        from v109.extended_patterns import EXTRA_PATHS,extra_patterns,validate_rules
+        validate_rules(extra_rules)
+        bs=build_snapshot(benchmark,end)
+        if tuple(b.start for b in bs.get(1))!=tuple(b.start for b in bars):raise ValueError('unaligned benchmark')
+        paths=PATHS+EXTRA_PATHS
     # The prefix ends exactly at the signal bar close; the next bar is not
     # visible to the strategy. The final bar has no next-bar entry.
     for i in range(1,len(bars)):
         cutoff=bars[i].start
         prefix={"sample":True,"data":[r for r in payload["data"]
                     if datetime.fromisoformat(r["date"])<cutoff]}
-        out=study(prefix,daily,cutoff)
-        if out["hypotheses"]:events[i]=out["hypotheses"]
+        sp=build_snapshot(prefix,cutoff)
+        out=study_snapshot(sp,daily)
+        groups={side:list(names) for side,names in out["hypotheses"]}
+        if benchmark is not None:
+            bp=build_snapshot(benchmark,cutoff)
+            for side,name in extra_patterns(sp,bp,extra_rules):
+                groups.setdefault(side,[]).append(name)
+        if groups:events[i]=tuple((side,tuple(groups[side])) for side in ("LONG","SHORT") if side in groups)
     from v109.research_diagnostics import overlap
     combined=_simulate(bars,events,a,"combined")
     omitted={}
-    for p in PATHS:
+    for p in paths:
         filtered={i:tuple((side,tuple(n for n in names if n!=p))
                          for side,names in groups if any(n!=p for n in names))
                   for i,groups in events.items()}
@@ -106,7 +120,7 @@ def replay(payload,daily,end,a):
                     "net_delta_with_path":combined["net"]-alternative["net"],
                     "trade_count_delta_with_path":combined["trades"]-alternative["trades"]}
     return {"sample":True,"direction":"WAIT","push_allowed":False,"place_order":False,
-            "signal_overlap":overlap(events),"leave_one_path_out":omitted,
-            "per_path":{p:_simulate(bars,events,a,p) for p in PATHS},
+            "signal_overlap":overlap(events,paths=paths),"leave_one_path_out":omitted,
+            "per_path":{p:_simulate(bars,events,a,p) for p in paths},
             "combined":combined,
             "closed_bars":len(bars),"signal_bars":len(events)}

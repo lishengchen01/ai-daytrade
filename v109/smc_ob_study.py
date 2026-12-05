@@ -103,7 +103,9 @@ def study(payload,daily,now):
     """One validated snapshot, five independent paths, grouped by side.
     Grouping is per snapshot only; existing durable live dedup is untouched.
     """
-    snap=build_snapshot(payload,now)
+    return study_snapshot(build_snapshot(payload,now),daily)
+
+def study_snapshot(snap,daily):
     base=patterns_snapshot(snap)
     event=hypothesis(snap,daily)
     hits={side:list(names) for side,names in base["hypotheses"]}
