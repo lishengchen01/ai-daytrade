@@ -25,25 +25,26 @@ def regime(payload,now,*,trend_min,volatility_min,window=20):
             "volatility":"high" if mean_range>=volatility_min else "low",
             "efficiency":efficiency,"mean_range_fraction":mean_range,"sample":True}
 
-def overlap(events):
+def overlap(events,*,paths=PATHS):
     """Same symbol, same closed-bar, same direction events only.
     Explicit empty events are not signals. Missing data are not inferred.
     Jaccard and exclusive contribution count observed event sets, not profits.
     """
     if not isinstance(events,dict):raise ValueError("event map required")
-    sets={p:set() for p in PATHS}; conflicts=0; covered=set()
+    if not isinstance(paths,tuple) or not paths or len(paths)!=len(set(paths)):raise ValueError("unique paths required")
+    sets={p:set() for p in paths}; conflicts=0; covered=set()
     for i,groups in events.items():
         if type(i) is not int or i<1 or not isinstance(groups,(tuple,list)):
             raise ValueError("invalid event")
         sides=set()
         for side,names in groups:
-            if side not in ("LONG","SHORT") or side in sides or not isinstance(names,(tuple,list)) or not names or len(names)!=len(set(names)) or not set(names)<=set(PATHS):
+            if side not in ("LONG","SHORT") or side in sides or not isinstance(names,(tuple,list)) or not names or len(names)!=len(set(names)) or not set(names)<=set(paths):
                 raise ValueError("invalid or duplicate side/path")
             sides.add(side);key=(i,side);covered.add(key)
             for p in names:sets[p].add(key)
         conflicts+=len(sides)>1
     pairs={}
-    for a,b in combinations(PATHS,2):
+    for a,b in combinations(paths,2):
         x,y=sets[a],sets[b];union=x|y;shared=x&y
         pairs[a+"|"+b]={"shared":len(shared),"union":len(union),
                         "jaccard":len(shared)/len(union) if union else None,
