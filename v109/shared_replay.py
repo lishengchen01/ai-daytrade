@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from v1071.strategy import numeric
 from v109.independent_m1_research import build_snapshot
-from v109.smc_ob_study import study,daily_pair,NAME
+from v109.smc_ob_study import study_snapshot,daily_pair,NAME
 
 PATHS=("opening_range_breakout","rolling_structure_breakout","relative_volume_breakout","bar_vwap_pullback",NAME)
 
@@ -100,10 +100,10 @@ def replay(payload,daily,end,a,*,benchmark=None,extra_rules=None):
         cutoff=bars[i].start
         prefix={"sample":True,"data":[r for r in payload["data"]
                     if datetime.fromisoformat(r["date"])<cutoff]}
-        out=study(prefix,daily,cutoff)
+        sp=build_snapshot(prefix,cutoff)
+        out=study_snapshot(sp,daily)
         groups={side:list(names) for side,names in out["hypotheses"]}
         if benchmark is not None:
-            sp=build_snapshot(prefix,cutoff)
             bp=build_snapshot(benchmark,cutoff)
             for side,name in extra_patterns(sp,bp,extra_rules):
                 groups.setdefault(side,[]).append(name)
