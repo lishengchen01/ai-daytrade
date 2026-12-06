@@ -21,19 +21,23 @@ def validate_rules(r):
         raise ValueError("explicit fixture thresholds required")
 
 def extra_patterns(stock,benchmark,r):
+    if not isinstance(benchmark,Snapshot):raise ValueError("validated benchmark required")
+    return extra_available(stock,benchmark,r)
+
+def extra_available(stock,benchmark,r):
     """Both directions; relative returns use synchronized closed M1 bars.
     Pullback uses a prior monotonic trend, two countertrend closes and
     first resumption close, not a range breakout or VWAP touch.
     """
     validate_rules(r)
-    if not isinstance(stock,Snapshot) or not isinstance(benchmark,Snapshot):
+    if not isinstance(stock,Snapshot) or (benchmark is not None and not isinstance(benchmark,Snapshot)):
         raise ValueError("validated snapshots required")
-    m,b=stock.get(1),benchmark.get(1)
-    if stock.closed_at!=benchmark.closed_at or tuple(x.start for x in m)!=tuple(x.start for x in b):
+    m=stock.get(1); b=benchmark.get(1) if benchmark is not None else ()
+    if benchmark is not None and (stock.closed_at!=benchmark.closed_at or tuple(x.start for x in m)!=tuple(x.start for x in b)):
         raise ValueError("unaligned benchmark")
     hits=[]
     w=r.relative_window
-    if len(m)>=w+2:
+    if benchmark is not None and len(m)>=w+2:
         def excess(i):
             return m[i].close/m[i-w].close-b[i].close/b[i-w].close
         last,prior=excess(-1),excess(-2)
