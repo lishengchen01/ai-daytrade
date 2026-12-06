@@ -26,15 +26,19 @@ def sector_snapshots(payloads,now):
     return {k:build_snapshot(p,now) for k,p in payloads.items()}
 
 def final_patterns(stock,sectors,target,r):
+    if sectors is None:raise ValueError("sector context required")
+    return final_available(stock,sectors,target,r)
+
+def final_available(stock,sectors,target,r):
     """Inside-range reversal (no sweep/breakout) or sector rank transition.
     Sector series are independent fixture inputs, not inferred from stock.
     Ties at the leading/lagging edge are ambiguous, not trading evidence.
     """
     validate_final(r)
-    if not isinstance(stock,Snapshot) or not isinstance(sectors,dict) or target not in sectors or len(sectors)<3:
+    if not isinstance(stock,Snapshot) or (sectors is not None and (not isinstance(sectors,dict) or target not in sectors or len(sectors)<3)):
         raise ValueError("stock and sector context required")
     m=stock.get(1);times=tuple(b.start for b in m)
-    if any(not isinstance(s,Snapshot) or s.closed_at!=stock.closed_at or tuple(b.start for b in s.get(1))!=times for s in sectors.values()):
+    if sectors is not None and any(not isinstance(s,Snapshot) or s.closed_at!=stock.closed_at or tuple(b.start for b in s.get(1))!=times for s in sectors.values()):
         raise ValueError("unaligned sector context")
     hits=[];w=r.range_window
     if len(m)>=w+1:
@@ -50,7 +54,7 @@ def final_patterns(stock,sectors,target,r):
             if last.high>=upper>last.close>(lo+hi)/2 and last.low>lower and last.close<last.open and prior[-1].close>=upper:
                 hits.append(("SHORT",FINAL_PATHS[0]))
     w=r.sector_window
-    if len(m)>=w+2:
+    if sectors is not None and len(m)>=w+2:
         def returns(i):
             return {k:s.get(1)[i].close/s.get(1)[i-w].close-1 for k,s in sectors.items()}
         old,new=returns(-2),returns(-1)
