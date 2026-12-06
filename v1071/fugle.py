@@ -75,3 +75,15 @@ class FugleClient:
     def minute_candles(self, symbol):
         return self.transport("intraday/candles/" + self._symbol(symbol)
                               + "?timeframe=1&sort=asc")
+
+    def historical_candles(self, symbol, day, *, timeframe):
+        """Bounded single-day read; same transport and native quota as REST."""
+        from datetime import date
+        if type(day) is not date or timeframe not in ("1", "D"):
+            raise MarketDataError("invalid historical request")
+        fields = "open,high,low,close,volume,average" if timeframe == "1" else "open,high,low,close,volume"
+        params = {"from": day.isoformat(), "to": day.isoformat(),
+                  "timeframe": timeframe, "sort": "asc", "fields": fields}
+        if timeframe == "D":
+            params["adjusted"] = "false"
+        return self.transport("historical/candles/" + self._symbol(symbol) + "?" + urllib.parse.urlencode(params))
