@@ -1,0 +1,24 @@
+name: Local historical Fugle preflight
+on:
+  pull_request:
+    paths:
+      - 'v1071/fugle.py'
+      - 'v109/fugle_historical_pilot.py'
+      - 'v109/run_historical_pilot.py'
+      - 'v109/test_fugle_historical_pilot.py'
+      - '.github/workflows/local-historical-pilot.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install tzdata -r v1071/requirements.txt
+      - run: python -m unittest v109.test_fugle_historical_pilot v109.test_m1_budget_pacing v109.test_m1_runtime v109.test_nine_path_robustness -v
