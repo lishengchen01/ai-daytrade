@@ -27,3 +27,19 @@ test('worker records only operational day and counts, after display success',asy
  assert.equal(shown,4);assert.deepEqual([...rows.keys()],['2026-12-07']);assert.deepEqual(JSON.parse(JSON.stringify(rows.get('2026-12-07'))),{day:'2026-12-07',strategy:2,test:1});
  assert.doesNotMatch(JSON.stringify([...rows]),/9999|LONG_CONDITIONS|SHORT_CONDITIONS|issuedAt|signalId/);
 });
+
+test('active detail view displays only unexpired validated rows and clears on hiding',()=>{
+ const code=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
+ const now=Date.parse('2026-12-07T01:36:00Z');class FixedDate extends Date{static now(){return now}}
+ const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button'])nodes[id]={hidden:false,textContent:'',addEventListener(k,f){this[k]=f}};
+ const handlers={},worker={postMessage(){}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
+ const doc={hidden:false,getElementById:id=>nodes[id],addEventListener(k,f){handlers[k]=f}};
+ let expiry;
+ vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},window:{addEventListener(){}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
+ const row={symbol:'9999',direction:'SHORT_CONDITIONS',profile:'B',issued:now-1000};
+ handlers.message({source:worker,data:{type:'daytrade-live-result-v1',rows:[row,{...row,symbol:'8888',issued:now-90000}]}});
+ assert.match(nodes['live-notification-output'].textContent,/9999｜做空候選/);
+ assert.doesNotMatch(nodes['live-notification-output'].textContent,/8888/);
+ expiry();assert.match(nodes['live-notification-output'].textContent,/目前無/);
+ doc.hidden=true;handlers.message({source:worker,data:{type:'daytrade-live-result-v1',rows:[row]}});assert.match(nodes['live-notification-output'].textContent,/目前無/);
+});
