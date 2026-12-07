@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - 'sw.js'
+      - 'index.html'
+      - 'tests/test_etf_history.cjs'
       - 'tests/test_balanced_worker.cjs'
       - '.github/workflows/balanced-worker-ci.yml'
       - '.github/workflows/deploy-ui.yml'
@@ -16,5 +18,5 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/test_balanced_worker.cjs
+      - run: node --test tests/test_balanced_worker.cjs tests/test_etf_history.cjs
       - run: grep -q 'daytrade-v10732' sw.js && grep -q 'daytrade-v10732' .github/workflows/deploy-ui.yml
