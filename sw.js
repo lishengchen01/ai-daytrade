@@ -1,4 +1,4 @@
-const C='daytrade-v10732';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v1084';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -31,6 +31,29 @@ function recordNotificationDisplay(test){
     }catch(_){done();}
   });
 }
+// Transient candidate details only. No disk, cache, URL or database writes.
+let liveSignals=[];
+function pruneLive(){
+  const now=Date.now();
+  liveSignals=liveSignals.filter(r=>r.issued<=now&&now-r.issued<90000);
+  return liveSignals;
+}
+function rememberLive(payload,time){
+  if(time>Date.now()||Date.now()-time>=90000)return;
+  pruneLive();
+  const row={symbol:payload.symbol,direction:payload.direction,issued:time,profile:payload.strategyProfile==="B"?"B":"A"};
+  liveSignals=liveSignals.filter(r=>!(r.symbol===row.symbol&&r.direction===row.direction));
+  liveSignals.push(row);
+  liveSignals=liveSignals.slice(-20);
+  // Workers can be suspended; prune again before every response.
+  if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,time+90000-Date.now()));
+}
+self.addEventListener("message",event=>{
+  if(!event.data||event.data.type!=="daytrade-live-query-v1")return;
+  const source=event.source;
+  if(!source||source.type!=="window"||typeof source.url!=="string"||!source.url.startsWith(self.registration.scope)||typeof source.postMessage!=="function")return;
+  source.postMessage({type:"daytrade-live-result-v1",rows:pruneLive()});
+});
 self.addEventListener('push', event => {
   let payload;
   try { payload = event.data && event.data.json(); } catch (_) { return; }
@@ -42,18 +65,18 @@ self.addEventListener('push', event => {
   if (!test && !verified) return;
   const time = Date.parse(payload.issuedAt);
   if (!Number.isFinite(time) || time > Date.now() + 10000 ||
-      Date.now() - time > 120000) return;
+      Date.now() - time > (test ? 120000 : 90000) || (!test && time > Date.now())) return;
   const balanced = payload.strategyProfile === 'B';
   if (!test && payload.strategyProfile !== undefined && !balanced) return;
   const title = test ? '智慧當沖｜B版介面連線測試' :
-    (balanced ? '智慧當沖｜B級平衡版' : '智慧當沖｜') + (payload.direction === 'LONG_CONDITIONS' ? '做多條件候選' : '做空條件候選');
+    payload.symbol + '｜' + (payload.direction === 'LONG_CONDITIONS' ? '做多候選' : '做空候選');
   const body = test ? 'B級標籤介面已載入；這是私人連線測試，並非交易訊號或B級策略啟用證明。' :
-    payload.symbol + '：真實資料條件檢查通過。請開啟 APP 複核風控與當沖資格；非下單指令。';
+    (balanced ? 'B級平衡版｜' : '') + '真實資料條件檢查通過。90秒效期，請複核風控；非下單指令。';
   event.waitUntil(self.registration.showNotification(title, {
     body, icon: './icon-192.png', badge: './icon-192.png',
     tag: test ? 'daytrade-remote-test' : 'daytrade-real-' + payload.signalId,
     data: {url: self.registration.scope}
-  }).then(()=>recordNotificationDisplay(test)).catch(()=>{}));
+  }).then(()=>{if(!test)rememberLive(payload,time);return recordNotificationDisplay(test);}).catch(()=>{}));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
