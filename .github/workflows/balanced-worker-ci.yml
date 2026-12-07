@@ -19,4 +19,4 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tests/test_balanced_worker.cjs tests/test_etf_history.cjs
-      - run: grep -q 'daytrade-v10732' sw.js && grep -q 'daytrade-v10732' .github/workflows/deploy-ui.yml
+      - run: grep -q 'daytrade-v1084' sw.js && grep -q 'daytrade-v1084' .github/workflows/deploy-ui.yml
