@@ -153,7 +153,14 @@ class M1Runtime:
                 except Exception:
                     return False
             push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B",release_guard=release_guard)
-            return state("completed",r,len(verified),diag,push)
+            # Optional observations run only AFTER normal dispatch; a failed ETF
+            # request cannot cancel an already completed primary scan.
+            from v109.etf_live_observation import observe_round
+            try:
+                etf=observe_round(r,g)
+            except Exception:
+                etf={"etf_observation_internal_error":1}
+            return state("completed",r,len(verified),diag,{**push,**etf})
         finally:
             self.lock.release()
 
