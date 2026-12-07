@@ -44,4 +44,16 @@ class Pair(unittest.TestCase):
             self.assertIn(word,panel)
         self.assertNotIn("<script",panel)
         self.assertNotIn("<button",panel)
+    def test_separate_pages_preserve_home_controls(self):
+        s=(Path(__file__).resolve().parents[1]/"index.html").read_text(encoding="utf-8")
+        home=s.split('<main id="page-home"',1)[1].split('</main>',1)[0]
+        etf=s.split('<main id="page-etf"',1)[1].split('</main>',1)[0]
+        self.assertIn('hidden>',etf)
+        self.assertNotIn('id="etf-pair"',home)
+        for id_ in ("intraday-selection","plan-preview","yuanta-assistant","push1071","system-health"):
+            self.assertIn('id="'+id_+'"',home)
+            self.assertNotIn('id="'+id_+'"',etf)
+        self.assertIn('id="etf-pair"',etf)
+        self.assertIn('aria-controls="page-home" aria-pressed="true"',s)
+        self.assertIn('aria-controls="page-etf" aria-pressed="false"',s)
 if __name__=="__main__":unittest.main()
