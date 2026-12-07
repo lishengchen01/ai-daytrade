@@ -5,6 +5,7 @@ on:
       - 'v109/etf_pair_study.py'
       - 'v109/test_etf_pair_study.py'
       - 'index.html'
+      - 'v109/test_etf_page_switch.cjs'
       - '.github/workflows/etf-pair-research.yml'
 permissions:
   contents: read
@@ -21,3 +22,8 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install tzdata
       - run: python -m unittest v109.test_etf_pair_study v109.test_parallel_missed_opportunity -v
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node v109/test_etf_page_switch.cjs
