@@ -1,5 +1,36 @@
 const C='daytrade-v10732';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
+// Technical daily counters only: no payload, symbol, direction, or signal timestamp.
+function recordNotificationDisplay(test){
+  if(typeof indexedDB==="undefined")return Promise.resolve();
+  return new Promise(resolve=>{
+    let db;
+    const done=()=>{if(db)db.close();resolve();};
+    try{
+      const day=n=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date(n));
+      const today=day(Date.now()),floor=day(Date.now()-6*86400000);
+      const req=indexedDB.open("ai-daytrade-notification-ops-v1",1);
+      req.onupgradeneeded=()=>req.result.createObjectStore("days",{keyPath:"day"});
+      req.onerror=req.onblocked=done;
+      req.onsuccess=()=>{
+        db=req.result;
+        try{
+          const tx=db.transaction("days","readwrite"), store=tx.objectStore("days");
+          tx.oncomplete=tx.onerror=tx.onabort=done;
+          const q=store.get(today);
+          q.onsuccess=()=>{
+            const v=q.result||{};
+            const count=x=>Number.isSafeInteger(x)&&x>=0&&x<Number.MAX_SAFE_INTEGER?x:0;
+            store.put({day:today,strategy:count(v.strategy)+(test?0:1),test:count(v.test)+(test?1:0)});
+          };
+          const cursor=store.openCursor();
+          cursor.onsuccess=()=>{const c=cursor.result;if(!c)return;
+            if(typeof c.key!=="string"||c.key<floor||c.key>today)c.delete();c.continue();};
+        }catch(_){done();}
+      };
+    }catch(_){done();}
+  });
+}
 self.addEventListener('push', event => {
   let payload;
   try { payload = event.data && event.data.json(); } catch (_) { return; }
@@ -22,7 +53,7 @@ self.addEventListener('push', event => {
     body, icon: './icon-192.png', badge: './icon-192.png',
     tag: test ? 'daytrade-remote-test' : 'daytrade-real-' + payload.signalId,
     data: {url: self.registration.scope}
-  }));
+  }).then(()=>recordNotificationDisplay(test)).catch(()=>{}));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
