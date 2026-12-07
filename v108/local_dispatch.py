@@ -154,6 +154,11 @@ def dispatch_from_private_audit(
         "push_ready_count": 0,
         "notifications_sent": 0,
         "attempted_alerts": 0,
+        "push_skip_expired": 0,
+        "push_skip_reserved_or_sent": 0,
+        "push_stop_authorization": 0,
+        "push_stop_after_reservation": 0,
+        "push_provider_not_accepted": 0,
     }
     def release_ok():
         try:
@@ -201,6 +206,7 @@ def dispatch_from_private_audit(
                 or check_at.weekday() >= 5
                 or not time(9, 7) <= check_at.time() <= time(13, 20)
                 or issued > check_at or check_at - issued > MAX_AGE):
+                out["push_skip_expired"] += 1
                 continue
             # Re-check opt-in and same sole device immediately before each
             # reservation; never send after an obvious revocation or change.
@@ -208,15 +214,19 @@ def dispatch_from_private_audit(
             if (current_cfg is None or
                 current_cfg["device_sha256"] != cfg["device_sha256"] or
                 not owner_device_matches(private_root, cfg["device_sha256"])):
+                out["push_stop_authorization"] += 1
                 break
             if not release_ok():
+                out["push_stop_authorization"] += 1
                 break
             if not _reserve_attempt(
                 payload, db_path=private_root / "push.sqlite3", now=check_at
             ):
+                out["push_skip_reserved_or_sent"] += 1
                 continue
             if not release_ok():
                 # Reservation remains durable; never retry an ambiguous attempt.
+                out["push_stop_after_reservation"] += 1
                 break
             out["attempted_alerts"] += 1
             try:
@@ -225,6 +235,7 @@ def dispatch_from_private_audit(
             except Exception:
                 accepted = 0
             out["notifications_sent"] += accepted
+            if accepted==0:out["push_provider_not_accepted"] += 1
             try:
                 _record_provider_acceptance(
                     payload["signalId"], accepted,
