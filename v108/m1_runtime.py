@@ -28,6 +28,10 @@ def approved_session(now,path=M1_OPT_IN):
     now=now.astimezone(TW)
     day=now.date().isoformat()
     if (day<FIRST_POSSIBLE and day!=EARLY_DAY) or now.weekday()>=5 or not time(9,7)<=now.time()<=time(13,20):return None
+    from .standing_authorization import NAME,standing_session,planned_closed
+    if planned_closed(now.date()):return None
+    present,standing=standing_session(now,Path(path).with_name(NAME))
+    if present:return standing
     try:
         with Path(path).open("rb") as f:raw=f.read(1025)
         if len(raw)>1024:return None
