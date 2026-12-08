@@ -20,4 +20,12 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install tzdata -r v1071/requirements.txt
-      - run: python -m unittest v109.test_combined_runtime v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v109.test_etf_live_observation v109.test_parallel_missed_opportunity v109.test_scanner_coverage_candidate v108.test_shadow v108.test_local_dispatch -v
+      - run: python -m unittest v109.test_combined_runtime v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v109.test_etf_live_observation v109.test_parallel_missed_opportunity v109.test_scanner_coverage_candidate v108.test_shadow v108.test_local_dispatch v108.test_manage_private_alerts v109.test_manage_standing -v
+      - name: Parse installer without executing it
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'v109/install_combined.ps1'),[ref]$tokens,[ref]$errors) | Out-Null
+          if($errors.Count){$errors | Write-Output; exit 1}
