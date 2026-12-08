@@ -22,7 +22,7 @@ from .local_dispatch import dispatch_from_private_audit
 from .coverage_release import selected_slot, selected_balanced_slot
 
 TW = ZoneInfo("Asia/Taipei")
-VERSION = "V1.08.2-shadow"
+VERSION = "V1.09.0-shadow"
 PERIOD_SECONDS = 300
 ROOT = Path.home() / ".ai-daytrade-private"
 SETTINGS = ROOT / "shadow-v108-settings.json"
