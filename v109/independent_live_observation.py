@@ -40,7 +40,7 @@ def observe(r,grant,authorize=authorized):
     out={"independent_enabled":False,"independent_pool_size":len(r.independent_pool),
          "independent_calls":0,"independent_valid":0,"independent_invalid":0,
          "independent_skipped":0,"independent_path_evaluations":0,
-         "independent_candidates":0,"independent_conflicts":0}
+         "independent_candidates":0,"independent_conflicts":0,"independent_unavailable":0}
     if not authorize(r.o.wall()) or r.o.grant(r.o.wall())!=grant:return out
     out["independent_enabled"]=True
     if not r.independent_pool:return out
@@ -52,15 +52,24 @@ def observe(r,grant,authorize=authorized):
         or any(sum(t-x<WINDOW for x in w)>=LIMIT-8 for w in windows)
         or min(DEADLINE-(t-r.began),60-(r.o.wall()-r.slot).total_seconds())<12):
         out["independent_skipped"]=1;return out
-    # Progress across successful observation slots; do not repeat fixed five.
+    try:r.o.settings()
+    except Exception:
+        out["independent_skipped"]=1;return out
+    if not authorize(r.o.wall()) or r.o.grant(r.o.wall())!=grant:
+        out["independent_skipped"]=1;return out
+    # Progress across attempted observation slots; do not repeat fixed five.
     i=r.o.independent_cursor % len(r.independent_pool)
     symbol=r.independent_pool[i];r.o.independent_cursor+=1
     before=r.requests
     try:
         p=r._call("minute_candles",symbol)
         result=research(p,symbol,r.slot)
-        out["independent_valid"]=1
+        out["independent_valid"]=int(bool(result["available"]))
+        out["independent_unavailable"]=int(not result["available"])
         out["independent_path_evaluations"]=len(result["available"])
+        for name in result["available"]:out["independent_evaluated_"+name]=1
+        for side,names in result["hypotheses"]:
+            for name in names:out["independent_hit_"+name]=1
         out["independent_candidates"]=int(bool(result["hypotheses"]))
         out["independent_conflicts"]=int(len(result["hypotheses"])>1)
     except (Blocked,ValueError,TypeError,KeyError,AttributeError,OverflowError):
