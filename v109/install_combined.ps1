@@ -86,7 +86,7 @@ try{
     CheckHeartbeat 'V1.09.0-shadow' $since
     Push-Location $root
     try{
-        & $py -m v108.manage_private_alerts check
+        & $py -c "from v108.manage_private_alerts import verify_local_readiness,status; verify_local_readiness(); assert status()['enabled']; print('Private sole-device preflight passed')"
         if($LASTEXITCODE -ne 0){throw 'Private status check failed.'}
     }finally{Pop-Location}
     Write-Host 'V1.09.0 installed. Standing M1 still requires separate local ENABLE.'
