@@ -1,0 +1,21 @@
+name: Standing M1 authorization
+on:
+  pull_request:
+    paths:
+      - 'v108/standing_authorization.py'
+      - 'v108/m1_runtime.py'
+      - 'v108/shadow_loop.py'
+      - 'v109/test_standing_authorization.py'
+      - '.github/workflows/standing-authorization.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install tzdata -r v1071/requirements.txt
+      - run: python -m unittest v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v108.test_shadow v108.test_local_dispatch -v
