@@ -51,7 +51,7 @@ class OwnerActivationTests(unittest.TestCase):
 
     def _write_status(self, at):
         (self.root / "shadow-v108-status.json").write_text(json.dumps({
-            "version": "V1.08.2-shadow", "status": "outside_session",
+            "version": cli.VERSION, "status": "outside_session",
             "checked_at": at.isoformat(),
         }), encoding="utf-8")
 
@@ -96,6 +96,15 @@ class OwnerActivationTests(unittest.TestCase):
         }), encoding="utf-8")
         with self.assertRaises(RuntimeError):
             self._enable()
+
+    def test_previous_release_cannot_authorize_current_runtime(self):
+        (self.root / "shadow-v108-status.json").write_text(json.dumps({
+            "version": "V1.08.2-shadow", "status": "completed",
+            "checked_at": self.now.isoformat(),
+        }), encoding="utf-8")
+        with self.assertRaises(RuntimeError):
+            self._enable()
+        self.assertFalse((self.root / "v1082-private-notify.json").exists())
 
     def test_only_matching_one_device_allowed(self):
         with closing(sqlite3.connect(str(self.db_file))) as db, db:
