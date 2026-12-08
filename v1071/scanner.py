@@ -149,6 +149,10 @@ class _CoverageBudget:
         self.calls += 1
         return getattr(self.client, name)(*args, **kwargs)
 
+    def capture_daily(self,daily,picks):
+        fn=getattr(self.client,'capture_daily',None)
+        if callable(fn):fn(daily,picks)
+
     def ticker(self, *args, **kwargs):
         return self._call("ticker", *args, **kwargs)
 
@@ -177,7 +181,8 @@ def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False):
     # Without an independently verified exchange holiday calendar, block
     # on special holidays rather than silently using an older session.
     expected = datetime.fromisoformat(today).date() - timedelta(days=1)
-    while expected.weekday() >= 5:
+    from v108.standing_authorization import planned_closed
+    while expected.weekday() >= 5 or planned_closed(expected):
         expected -= timedelta(days=1)
     if latest != expected.isoformat():
         return [], []
@@ -294,6 +299,8 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
         client = _CoverageBudget(client)
     daily = daily if daily is not None else (_get_daily_candidate() if coverage_slot is not None else _get_daily())
     picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot, balanced=balanced)
+    if coverage_slot is not None:
+        client.capture_daily(daily,picks)
     if not picks:
         mark("盤後候選缺失或過期")
         return [], "前交易日公開盤後初篩資料缺失或逾期"
