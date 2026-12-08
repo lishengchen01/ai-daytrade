@@ -98,7 +98,7 @@ class M1Runtime:
         def state(status,r=None,q=0,diag=None,push=None):
             if r and r.slot.date().isoformat()==EARLY_DAY and status not in ("m1_early_observation","completed"):
                 self.early_clean=0;self.early_last=None
-            return {"version":"V1.08.2-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
+            return {"version":"V1.09.0-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
                     "status":status,"coverage_mode":"m1_trial",
                     "scan_slot":(r.slot if r else minute(now)).isoformat(),
                     "qualified_count":q,"requests":r.requests if r else 0,
@@ -258,7 +258,8 @@ class Round:
     def quote(self,s):return self._call("quote",s)
     def capture_daily(self,daily,picks):
         from v109.independent_live_observation import pool
-        self.independent_pool=pool(daily,self.slot,{p["symbol"] for p in picks})
+        try:self.independent_pool=pool(daily,self.slot,{p["symbol"] for p in picks})
+        except Exception:self.independent_pool=()
     def minute_candles(self,s):
         p=self._call("minute_candles",s)
         from v109.live_local_patterns import inspect_bars
