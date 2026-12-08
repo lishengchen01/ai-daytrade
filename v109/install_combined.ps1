@@ -69,7 +69,7 @@ if($h.version -ne 'V1.08.2-shadow' -or $h.status -ne 'outside_session' -or $age 
 if((ScannerProcesses).Count -ne 1){throw 'Expected exactly one scanner process.'}
 Push-Location $root
 try{
-    & $py -m unittest v109.test_combined_runtime v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v109.test_etf_live_observation v109.test_parallel_missed_opportunity v109.test_scanner_coverage_candidate v108.test_shadow v108.test_local_dispatch v108.test_manage_private_alerts v1071.test_backend v1071.test_audit_live -v
+    & $py -m unittest v109.test_combined_runtime v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v109.test_etf_live_observation v109.test_parallel_missed_opportunity v109.test_scanner_coverage_candidate v108.test_shadow v108.test_local_dispatch v108.test_manage_private_alerts v109.test_manage_standing v1071.test_backend v1071.test_audit_live -v
     if($LASTEXITCODE -ne 0){throw 'Offline tests failed; old scanner left running.'}
 }finally{Pop-Location}
 if((Read-Host 'Switch existing scanner to V1.09.0? Type INSTALL') -ne 'INSTALL'){return}
