@@ -82,7 +82,7 @@ class M1Runtime:
         self.sleeper=sleeper
         self.times=deque();self.last=None;self.last_mono=-math.inf;self.lock=Lock()
         self.not_before=self.clock()+WINDOW
-        self.early_clean=0;self.early_last=None
+        self.early_clean=0;self.early_last=None;self.independent_cursor=0
     def clock(self):
         t=self.mono()
         if not numeric(t) or t<self.last_mono:raise Blocked("monotonic failure")
@@ -105,6 +105,7 @@ class M1Runtime:
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
+                    **(r.bar_diagnostics if r else {}),
                     "m1_budget_wait_ms":int(r.waited*1000) if r else 0,
                     "m1_block_reason":r.block_reason if r else None,
                     **({"m1_native_peak":r.native_peak,"m1_elapsed_ms":r.elapsed_ms(),
@@ -159,12 +160,17 @@ class M1Runtime:
             push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B",release_guard=release_guard)
             # Optional observations run only AFTER normal dispatch; a failed ETF
             # request cannot cancel an already completed primary scan.
+            from v109.independent_live_observation import observe
+            try:
+                independent=observe(r,g)
+            except Exception:
+                independent={"independent_internal_error":1}
             from v109.etf_live_observation import observe_round
             try:
                 etf=observe_round(r,g)
             except Exception:
                 etf={"etf_observation_internal_error":1}
-            return state("completed",r,len(verified),diag,{**push,**etf})
+            return state("completed",r,len(verified),diag,{**push,**independent,**etf})
         finally:
             self.lock.release()
 
@@ -174,6 +180,8 @@ class Round:
         self.requests=0;self.reused=0;self.invalid_bars=0;self.groups={};self.blocked=False
         self.complete_bars=0;self.native_peak=0
         self.waited=0.0;self.block_reason=None
+        self.independent_pool=()
+        self.bar_diagnostics={k:0 for k in ("bars_missing_opening","bars_missing_internal","bars_missing_latest","bars_invalid_metadata_or_rows")}
         self.native_start=getattr(owner.client,"requests_made",None)
     def elapsed_ms(self):
         try:return int((self.o.clock()-self.began)*1000)
@@ -248,8 +256,18 @@ class Round:
     def ticker(self,s):return self._call("ticker",s)
     def tickers(self,**kw):return self._call("tickers",**kw)
     def quote(self,s):return self._call("quote",s)
+    def capture_daily(self,daily,picks):
+        from v109.independent_live_observation import pool
+        self.independent_pool=pool(daily,self.slot,{p["symbol"] for p in picks})
     def minute_candles(self,s):
         p=self._call("minute_candles",s)
+        from v109.live_local_patterns import inspect_bars
+        try:
+            _,_,_,flags=inspect_bars(p,s,self.slot)
+            for k in ("missing_opening","missing_internal","missing_latest"):
+                self.bar_diagnostics["bars_"+k]+=int(flags[k])
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+            self.bar_diagnostics["bars_invalid_metadata_or_rows"]+=1
         try:
             out=closed_bars(p,s,self.slot);self.complete_bars+=1;return out
         except (ValueError,TypeError,KeyError,AttributeError):
