@@ -29,3 +29,24 @@ jobs:
           $errors=$null
           [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'v109/install_combined.ps1'),[ref]$tokens,[ref]$errors) | Out-Null
           if($errors.Count){$errors | Write-Output; exit 1}
+      - name: Exercise installer scanner counts without touching scheduled tasks
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference='Stop'
+          $ast=[System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PWD 'v109/install_combined.ps1'),[ref]$null,[ref]$null)
+          foreach($name in @('ScannerProcesses','ScannerCount')){
+            $fn=$ast.Find({param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name},$true)
+            if(!$fn){throw "Missing function $name"}
+            . ([scriptblock]::Create($fn.Extent.Text))
+          }
+          function Get-CimInstance { param($ClassName) $script:fixtures }
+          $one=[pscustomobject]@{Name='pythonw.exe';CommandLine='C:\project\v108\start_hidden.py'}
+          $other=[pscustomobject]@{Name='python.exe';CommandLine='C:\other\unrelated.py'}
+          $script:fixtures=@($other)
+          if((ScannerCount) -ne 0){throw 'Zero match count failed'}
+          $script:fixtures=@($one,$other)
+          if((ScannerCount) -ne 1){throw 'Single match count failed'}
+          $script:fixtures=@($one,$one,$other)
+          if((ScannerCount) -ne 2){throw 'Duplicate match count failed'}
+          Write-Host 'Scanner count regressions passed: zero, one, two.'
