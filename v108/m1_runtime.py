@@ -28,6 +28,10 @@ def approved_session(now,path=M1_OPT_IN):
     now=now.astimezone(TW)
     day=now.date().isoformat()
     if (day<FIRST_POSSIBLE and day!=EARLY_DAY) or now.weekday()>=5 or not time(9,7)<=now.time()<=time(13,20):return None
+    from .standing_authorization import NAME,standing_session,planned_closed
+    if planned_closed(now.date()):return None
+    present,standing=standing_session(now,Path(path).with_name(NAME))
+    if present:return standing
     try:
         with Path(path).open("rb") as f:raw=f.read(1025)
         if len(raw)>1024:return None
@@ -78,7 +82,7 @@ class M1Runtime:
         self.sleeper=sleeper
         self.times=deque();self.last=None;self.last_mono=-math.inf;self.lock=Lock()
         self.not_before=self.clock()+WINDOW
-        self.early_clean=0;self.early_last=None
+        self.early_clean=0;self.early_last=None;self.independent_cursor=0
     def clock(self):
         t=self.mono()
         if not numeric(t) or t<self.last_mono:raise Blocked("monotonic failure")
@@ -94,13 +98,14 @@ class M1Runtime:
         def state(status,r=None,q=0,diag=None,push=None):
             if r and r.slot.date().isoformat()==EARLY_DAY and status not in ("m1_early_observation","completed"):
                 self.early_clean=0;self.early_last=None
-            return {"version":"V1.08.2-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
+            return {"version":"V1.09.0-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
                     "status":status,"coverage_mode":"m1_trial",
                     "scan_slot":(r.slot if r else minute(now)).isoformat(),
                     "qualified_count":q,"requests":r.requests if r else 0,
                     "gate_counts":self.aggregate(diag or {}),
                     "m1_missing_or_invalid":r.invalid_bars if r else 0,
                     "m1_group_reuses":r.reused if r else 0,
+                    **(r.bar_diagnostics if r else {}),
                     "m1_budget_wait_ms":int(r.waited*1000) if r else 0,
                     "m1_block_reason":r.block_reason if r else None,
                     **({"m1_native_peak":r.native_peak,"m1_elapsed_ms":r.elapsed_ms(),
@@ -155,12 +160,17 @@ class M1Runtime:
             push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B",release_guard=release_guard)
             # Optional observations run only AFTER normal dispatch; a failed ETF
             # request cannot cancel an already completed primary scan.
+            from v109.independent_live_observation import observe
+            try:
+                independent=observe(r,g)
+            except Exception:
+                independent={"independent_internal_error":1}
             from v109.etf_live_observation import observe_round
             try:
                 etf=observe_round(r,g)
             except Exception:
                 etf={"etf_observation_internal_error":1}
-            return state("completed",r,len(verified),diag,{**push,**etf})
+            return state("completed",r,len(verified),diag,{**push,**independent,**etf})
         finally:
             self.lock.release()
 
@@ -170,6 +180,8 @@ class Round:
         self.requests=0;self.reused=0;self.invalid_bars=0;self.groups={};self.blocked=False
         self.complete_bars=0;self.native_peak=0
         self.waited=0.0;self.block_reason=None
+        self.independent_pool=()
+        self.bar_diagnostics={k:0 for k in ("bars_missing_opening","bars_missing_internal","bars_missing_latest","bars_invalid_metadata_or_rows")}
         self.native_start=getattr(owner.client,"requests_made",None)
     def elapsed_ms(self):
         try:return int((self.o.clock()-self.began)*1000)
@@ -244,8 +256,19 @@ class Round:
     def ticker(self,s):return self._call("ticker",s)
     def tickers(self,**kw):return self._call("tickers",**kw)
     def quote(self,s):return self._call("quote",s)
+    def capture_daily(self,daily,picks):
+        from v109.independent_live_observation import pool
+        try:self.independent_pool=pool(daily,self.slot,{p["symbol"] for p in picks})
+        except Exception:self.independent_pool=()
     def minute_candles(self,s):
         p=self._call("minute_candles",s)
+        from v109.live_local_patterns import inspect_bars
+        try:
+            _,_,_,flags=inspect_bars(p,s,self.slot)
+            for k in ("missing_opening","missing_internal","missing_latest"):
+                self.bar_diagnostics["bars_"+k]+=int(flags[k])
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+            self.bar_diagnostics["bars_invalid_metadata_or_rows"]+=1
         try:
             out=closed_bars(p,s,self.slot);self.complete_bars+=1;return out
         except (ValueError,TypeError,KeyError,AttributeError):

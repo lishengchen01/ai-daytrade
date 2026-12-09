@@ -124,7 +124,7 @@ def verify_local_readiness(*, root=PRIVATE_ROOT, project_root=None,
     if require_windows and not _local_task_matches(project_root):
         raise RuntimeError("已安裝背景排程不在此程式資料夾，停止啟用")
     if not _status_is_fresh(root / "shadow-v108-status.json", clock=clock):
-        raise RuntimeError("背景掃描不是最新 V1.08.2 或已停更，停止啟用")
+        raise RuntimeError(f"背景掃描不是目前版本 {VERSION} 或已停更，停止啟用")
     try:
         read_settings(root / "shadow-v108-settings.json")
     except (ValueError, OSError, TypeError):
@@ -222,7 +222,7 @@ def status(*, root=PRIVATE_ROOT):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="V1.08.2 本人 iPhone 多空通知管理")
+    parser = argparse.ArgumentParser(description=f"{VERSION} 本人 iPhone 多空通知管理")
     parser.add_argument("action", choices=("check", "enable", "disable"))
     args = parser.parse_args(argv)
     if args.action == "disable":
@@ -233,7 +233,7 @@ def main(argv=None):
         return 0
     if args.action == "check":
         s = status()
-        print("V1.08.2 本人 iPhone 正式訊號：",
+        print(f"{VERSION} 本人 iPhone 正式訊號：",
               "已開啟" if s["enabled"] else "關閉")
         print("既有唯一 iPhone 訂閱綁定：", s["sole_device_matches"])
         print("最近背景掃描時間有效：", s["background_recent"])
@@ -241,7 +241,7 @@ def main(argv=None):
         return 0
     try:
         enable()
-        print("V1.08.2 本人 iPhone 正式多空提醒已在本機授權。")
+        print(f"{VERSION} 本人 iPhone 正式多空提醒已在本機授權。")
         print("僅下次台股有效交易時段出現全條件合格股票才會發送；不會自動下單。")
         print("立即停用：py -m v108.manage_private_alerts disable")
         print("檢查狀態：py -m v108.manage_private_alerts check")

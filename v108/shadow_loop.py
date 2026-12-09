@@ -22,7 +22,7 @@ from .local_dispatch import dispatch_from_private_audit
 from .coverage_release import selected_slot, selected_balanced_slot
 
 TW = ZoneInfo("Asia/Taipei")
-VERSION = "V1.08.2-shadow"
+VERSION = "V1.09.0-shadow"
 PERIOD_SECONDS = 300
 ROOT = Path.home() / ".ai-daytrade-private"
 SETTINGS = ROOT / "shadow-v108-settings.json"
@@ -32,7 +32,8 @@ HISTORY = ROOT / "shadow-v108-history.jsonl"
 
 def is_market_session(now):
     now = now.astimezone(TW)
-    return now.weekday() < 5 and time(9, 7) <= now.time() <= time(13, 20)
+    from .standing_authorization import planned_closed
+    return now.weekday() < 5 and not planned_closed(now.date()) and time(9, 7) <= now.time() <= time(13, 20)
 
 
 def read_settings(path=SETTINGS):
