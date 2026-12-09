@@ -11,10 +11,11 @@ $tw=[TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTimeOffset]::Now,'Taipei 
 if($tw.TimeOfDay -ge [TimeSpan]::FromHours(8.5) -and $tw.TimeOfDay -lt [TimeSpan]::FromHours(14)){throw 'Use only outside trading hours (before 08:30 or after 14:00 TW).'}
 function CurrentTask { Get-ScheduledTask -TaskName $task -TaskPath '\' }
 function ScannerProcesses { @(Get-CimInstance Win32_Process | Where-Object {$_.Name -match '^python.*\.exe$' -and $_.CommandLine -match 'v108[\\/]start_hidden\.py'}) }
+function ScannerCount { @(ScannerProcesses).Count }
 function StopScanner {
     if((CurrentTask).State -eq 'Running'){Stop-ScheduledTask -TaskName $task -TaskPath '\'}
     for($i=0;$i -lt 30;$i++){
-        if((CurrentTask).State -ne 'Running' -and (ScannerProcesses).Count -eq 0){return}
+        if((CurrentTask).State -ne 'Running' -and (ScannerCount) -eq 0){return}
         Start-Sleep -Seconds 1
     }
     throw 'Previous scanner has not stopped; do not start another process.'
@@ -66,7 +67,8 @@ if(!(Test-Path -LiteralPath $py)){throw 'Existing Python interpreter missing.'}
 $h=Get-Content -Encoding UTF8 $heartbeat | ConvertFrom-Json
 $age=([DateTimeOffset]::Now-[DateTimeOffset]::Parse($h.checked_at)).TotalSeconds
 if($h.version -ne 'V1.08.2-shadow' -or $h.status -ne 'outside_session' -or $age -lt 0 -or $age -gt 660){throw 'Existing scanner heartbeat not verified.'}
-if((ScannerProcesses).Count -ne 1){throw 'Expected exactly one scanner process.'}
+$scannerCount=ScannerCount
+if($scannerCount -ne 1){throw "Expected exactly one scanner process; detected $scannerCount."}
 Push-Location $root
 try{
     & $py -m unittest v109.test_combined_runtime v109.test_standing_authorization v109.test_m1_runtime v109.test_m1_budget_pacing v109.test_etf_live_observation v109.test_parallel_missed_opportunity v109.test_scanner_coverage_candidate v108.test_shadow v108.test_local_dispatch v108.test_manage_private_alerts v109.test_manage_standing v1071.test_backend v1071.test_audit_live -v
@@ -96,7 +98,7 @@ try{
         StopScanner
         SetAction $old
     }
-    if($stopped -and (ScannerProcesses).Count -eq 0){
+    if($stopped -and (ScannerCount) -eq 0){
         $since=[DateTimeOffset]::Now.AddSeconds(-1)
         Start-ScheduledTask -TaskName $task -TaskPath '\'
         CheckHeartbeat 'V1.08.2-shadow' $since
