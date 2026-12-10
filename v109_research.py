@@ -12,7 +12,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from urllib.request import urlopen
 
-VERSION = '1.09.1'
+VERSION = '1.09.2'
 TASK = 'AI-Daytrade-V109-Research'
 BASE_TASK = 'AI-Daytrade-V108-Shadow'
 TW = timezone(timedelta(hours=8))
@@ -22,7 +22,19 @@ LOCAL = PRIVATE / 'v109-research'
 POLICY_URL = 'https://raw.githubusercontent.com/lishengchen01/ai-daytrade/main/v109/research_policy.json'
 DEFAULT = {'revision': 1, 'window_days': 14, 'focus': 'balanced'}
 FOCUSES = {'balanced', 'scan_health', 'filter_diagnostics', 'push_reliability'}
-STATUSES = {'completed', 'outside_session', 'blocked_or_error', 'outside_market'}
+VERSIONS = {'V1.08.2-shadow', 'V1.09.0-shadow'}
+STATUSES = {'completed', 'outside_session', 'blocked_or_error', 'outside_market',
+            'blocked_or_overrun', 'warmup_or_cooldown', 'm1_early_observation',
+            'm1_early_measurement_blocked', 'm1_shadow_completed'}
+MODES = {'original_5','m1_trial','balanced_B_trial','candidate_5_plus_2'}
+BLOCK_REASONS = {'rolling_budget_no_headroom','budget_wait_interrupted','round_budget',
+                 'rolling_or_clock_guard','transport_failure','late_response'}
+DIAGNOSTICS = ('bars_missing_opening','bars_missing_internal','bars_missing_latest',
+               'bars_invalid_metadata_or_rows','push_skip_expired','push_skip_reserved_or_sent',
+               'push_stop_authorization','push_stop_after_reservation','push_provider_not_accepted',
+               'm1_budget_wait_ms','m1_native_peak','m1_elapsed_ms','independent_calls',
+               'independent_valid','independent_candidates','independent_conflicts',
+               'etf_observation_calls','etf_observation_valid','etf_observation_skipped')
 COUNTS = ('qualified_count', 'requests', 'push_ready_count', 'attempted_alerts', 'notifications_sent')
 GATES = {'盤後初篩候選數', '策略未通過：跳空幅度未達2至4%', '策略未通過：首根K方向', '量能不足'}
 
@@ -59,7 +71,7 @@ def integer(v):
 
 
 def normalize(obj):
-    if not isinstance(obj, dict) or obj.get('version') != 'V1.08.2-shadow':
+    if not isinstance(obj, dict) or obj.get('version') not in VERSIONS:
         return None
     try:
         t = datetime.fromisoformat(obj['checked_at'])
@@ -72,7 +84,10 @@ def normalize(obj):
         return None
     if obj.get('status') not in STATUSES:
         return None
-    row = {'checked_at': t.isoformat(), 'status': obj['status']}
+    row = {'checked_at': t.isoformat(), 'status': obj['status'], 'version': obj['version'],
+           'coverage_mode': obj.get('coverage_mode') if obj.get('coverage_mode') in MODES else 'unknown',
+           'block_reason': obj.get('m1_block_reason') if obj.get('m1_block_reason') in BLOCK_REASONS else 'unknown',
+           'diagnostics': {k: integer(obj.get(k)) for k in DIAGNOSTICS if integer(obj.get(k)) is not None}}
     row.update({k: integer(obj.get(k)) for k in COUNTS})
     g = obj.get('gate_counts')
     row['gates'] = {k: integer(v) for k, v in g.items() if k in GATES and integer(v) is not None} if isinstance(g, dict) else {}
@@ -155,7 +170,7 @@ def report(local, private, project, fetch=True):
         db.execute('DELETE FROM scans WHERE checked_at < ?', ((now() - timedelta(days=180)).isoformat(),))
         rows = [json.loads(x[0]) for x in db.execute('SELECT data FROM scans WHERE checked_at >= ? ORDER BY checked_at', ((now()-timedelta(days=policy['window_days'])).isoformat(),))]
     completed = [r for r in rows if r['status'] == 'completed']
-    errors = sum(r['status'] == 'blocked_or_error' for r in rows)
+    errors = sum(r['status'] in ('blocked_or_error','blocked_or_overrun','m1_early_measurement_blocked') for r in rows)
     gate_totals = {k: sum(r['gates'].get(k, 0) for r in completed) for k in sorted(GATES)}
     attempts = sum(r['attempted_alerts'] or 0 for r in completed)
     accepted = sum(r['notifications_sent'] or 0 for r in completed)
@@ -173,6 +188,9 @@ def report(local, private, project, fetch=True):
                'known_gate_totals': gate_totals, 'other_gate_total': sum(r['other_gate_total'] for r in completed),
                'next_research_focus': focus, 'performance_measured': False,
                'note': 'Counts are scan totals, not unique signals, trades, returns or win rates.'}
+    from research_feedback import operational_review
+    review = operational_review(rows)
+    summary['operational_review'] = review
     atomic(local / 'research_summary.json', summary)
     # Explicitly local research file; never copied to Drive by this program.
     with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8-sig', newline='', dir=local, delete=False) as f:
@@ -194,7 +212,7 @@ def report(local, private, project, fetch=True):
     health = {'collector_version': VERSION, 'checked_at': now().isoformat(),
               'scanner_status': status['status'] if status else 'unknown',
               'scanner_recent': age is not None and 0 <= age <= 660,
-              'scanner_version': 'V1.08.2-shadow' if status else 'unknown',
+              'scanner_version': status['version'] if status else 'unknown',
               'authorization_file_present': (private / 'v1082-private-notify.json').is_file(),
               'policy_revision': policy['revision'], 'policy_check': update_state,
               'research_focus': policy['focus'], 'cloud_scope': 'operational_metadata_only'}
