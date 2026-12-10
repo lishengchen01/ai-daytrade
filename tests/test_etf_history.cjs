@@ -28,18 +28,37 @@ test('worker records only operational day and counts, after display success',asy
  assert.doesNotMatch(JSON.stringify([...rows]),/9999|LONG_CONDITIONS|SHORT_CONDITIONS|issuedAt|signalId/);
 });
 
-test('active detail view displays only unexpired validated rows and clears on hiding',()=>{
+test('active cards show verified fields, direction color, public name, expiry and generic routes',async()=>{
  const code=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
- const now=Date.parse('2026-12-07T01:36:00Z');class FixedDate extends Date{static now(){return now}}
- const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button'])nodes[id]={hidden:false,textContent:'',addEventListener(k,f){this[k]=f}};
- const handlers={},worker={postMessage(){}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
- const doc={hidden:false,getElementById:id=>nodes[id],addEventListener(k,f){handlers[k]=f}};
- let expiry;
- vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},window:{addEventListener(){}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
+ let now=Date.parse('2026-12-10T01:13:00Z');class FixedDate extends Date{static now(){return now}}
+ function node(){return {hidden:false,children:[],_text:'',className:'',get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ')},set textContent(v){this._text=v;this.children=[]},append(...c){this.children.push(...c)},addEventListener(k,f){this[k]=f}}}
+ const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button'])nodes[id]=node();
+ nodes['page-history'].hidden=true;
+ const handlers={},queries=[],worker={postMessage(v){queries.push(v)}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
+ const doc={hidden:false,getElementById:id=>nodes[id],createElement:node,addEventListener(k,f){handlers[k]=f}};
+ const button=nodes['page-history-button'];let opened=0,clickHandler;
+ button.addEventListener=(k,f)=>{clickHandler=f};
+ button.click=()=>{opened++;nodes['page-history'].hidden=false;clickHandler()};
+ let expiry,fetches=[],cleared;
+ const location={hash:'#notifications',pathname:'/app/',search:''};
+ vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},location,history:{replaceState(a,b,c){cleared=c;location.hash=''}},window:{addEventListener(){}},fetch:async(u,o)=>{fetches.push([u,o.credentials]);return {ok:true,json:async()=>({rows:[{symbol:'9999',name:'公開名稱'},{symbol:'8888',name:'另一名稱'}]})}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
+ assert.equal(opened,1);assert.equal(cleared,'/app/');
+ await new Promise(resolve=>setImmediate(resolve));
  const row={symbol:'9999',direction:'SHORT_CONDITIONS',profile:'B',issued:now-1000};
- handlers.message({source:worker,data:{type:'daytrade-live-result-v1',rows:[row,{...row,symbol:'8888',issued:now-90000}]}});
- assert.match(nodes['live-notification-output'].textContent,/9999｜做空候選/);
- assert.doesNotMatch(nodes['live-notification-output'].textContent,/8888/);
- expiry();assert.match(nodes['live-notification-output'].textContent,/目前無/);
- doc.hidden=true;handlers.message({source:worker,data:{type:'daytrade-live-result-v1',rows:[row]}});assert.match(nodes['live-notification-output'].textContent,/目前無/);
+ const send=(rows,source=worker)=>handlers.message({source,data:{type:'daytrade-live-result-v1',rows}});
+ send([row,{...row,symbol:'8888',issued:now-90000}]);
+ const out=nodes['live-notification-output'];
+ assert.match(out.textContent,/9999 公開名稱/);assert.match(out.textContent,/9999｜做空候選/);
+ assert.match(out.textContent,/B級平衡版/);assert.match(out.textContent,/89 秒/);assert.match(out.textContent,/尚未接通/);
+ assert.match(out.children[0].children[2].className,/plan-sell/);assert.doesNotMatch(out.textContent,/8888/);
+ send([{...row,direction:'LONG_CONDITIONS'}]);assert.match(out.children[0].children[2].className,/plan-buy/);
+ send([{...row,symbol:'8888'}],{});assert.doesNotMatch(out.textContent,/8888/);
+ expiry();assert.match(out.textContent,/目前無/);assert.doesNotMatch(out.textContent,/9999/);
+ nodes['page-history'].hidden=true;
+ handlers.message({source:{},data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,1);
+ handlers.message({source:worker,data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,2);
+ assert.deepEqual(fetches,[['./quotes.json','omit']]);
+ assert.ok(queries.every(q=>q.type==='daytrade-live-query-v1'&&Object.keys(q).length===1));
+ doc.hidden=true;send([row]);assert.match(out.textContent,/目前無/);
+ doc.hidden=false;now+=89000;send([row]);assert.match(out.textContent,/目前無/);
 });

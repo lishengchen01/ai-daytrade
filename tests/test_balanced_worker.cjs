@@ -18,3 +18,14 @@ test('live query is scope-limited, memory-only and expires without a timer',asyn
  query('https://example.invalid/app/');assert.deepEqual(received[0].rows,[{symbol:'9999',direction:'LONG_CONDITIONS',issued:now-1000,profile:'A'}]);
  clock=now+89000;query('https://example.invalid/app/');assert.deepEqual(received[1].rows,[]);
 });
+
+test('notification click routes warm and cold starts without private URL or message data',async()=>{
+ const handlers={},messages=[],urls=[];let focused=0,closed=0,windows=[];
+ const self={addEventListener:(k,f)=>handlers[k]=f,registration:{scope:'https://example.invalid/app/'},clients:{matchAll:async()=>windows,openWindow:async u=>{urls.push(u)}}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,Date:FixedDate});
+ const click=async()=>{let p;handlers.notificationclick({notification:{tag:'daytrade-real-private-9999',close(){closed++}},waitUntil:v=>{p=v}});await p};
+ windows=[{url:'https://example.invalid/other/',focus(){throw Error('wrong client')}},{url:self.registration.scope,async focus(){focused++;return this},postMessage(v){messages.push(JSON.parse(JSON.stringify(v)))}}];
+ await click();assert.equal(focused,1);assert.deepEqual(messages,[{type:'daytrade-open-notifications-v1'}]);assert.equal(urls.length,0);
+ windows=[];await click();assert.deepEqual(urls,['https://example.invalid/app/#notifications']);assert.equal(closed,2);
+});
+test('exact 90 second boundary rejects strategy notification',()=>assert.equal(run({...a,issuedAt:new Date(now-90000).toISOString()}).length,0));
