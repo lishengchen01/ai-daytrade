@@ -1,4 +1,4 @@
-const C='daytrade-v1084';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v1085';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -65,7 +65,7 @@ self.addEventListener('push', event => {
   if (!test && !verified) return;
   const time = Date.parse(payload.issuedAt);
   if (!Number.isFinite(time) || time > Date.now() + 10000 ||
-      Date.now() - time > (test ? 120000 : 90000) || (!test && time > Date.now())) return;
+      (test ? Date.now() - time > 120000 : Date.now() - time >= 90000) || (!test && time > Date.now())) return;
   const balanced = payload.strategyProfile === 'B';
   if (!test && payload.strategyProfile !== undefined && !balanced) return;
   const title = test ? '智慧當沖｜B版介面連線測試' :
@@ -80,11 +80,23 @@ self.addEventListener('push', event => {
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  event.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true}).then(windows => {
+  // Generic route only: no symbol, direction, timestamp or signal ID in URL.
+  event.waitUntil(self.clients.matchAll({type:'window', includeUncontrolled:true}).then(async windows => {
     const scope = self.registration.scope;
+    const route = scope + '#notifications';
     for (const w of windows) {
-      if (w.url.startsWith(scope) && 'focus' in w) return w.focus();
+      if (w.url.startsWith(scope) && 'focus' in w) {
+        try {
+          const focused = await w.focus();
+          const target = focused || w;
+          if (typeof target.postMessage === 'function') {
+            target.postMessage({type:'daytrade-open-notifications-v1'});
+            return;
+          }
+          if (typeof target.navigate === 'function') return target.navigate(route);
+        } catch (_) { /* fall back to generic app route */ }
+      }
     }
-    return self.clients.openWindow ? self.clients.openWindow(scope) : undefined;
+    return self.clients.openWindow ? self.clients.openWindow(route) : undefined;
   }));
 });
