@@ -52,16 +52,19 @@ test('active cards show verified fields, direction color, public name, expiry an
  assert.match(out.textContent,/9999 公開名稱/);assert.match(out.textContent,/9999｜做空候選/);
  assert.match(out.textContent,/B級平衡版/);assert.match(out.textContent,/89 秒/);assert.match(out.textContent,/尚未接通/);
  assert.match(out.children[0].children[2].className,/plan-sell/);assert.doesNotMatch(out.textContent,/8888/);
- send([{...row,direction:'LONG_CONDITIONS'}]);assert.match(out.children[0].children[2].className,/plan-buy/);
+ // Worker restart / empty memory must not erase an already-read valid card.
+ send([]);assert.match(out.textContent,/9999｜做空候選/);assert.equal(nodes["notice-active"].textContent,"1 筆");
+ send([{...row,direction:'LONG_CONDITIONS',issued:now}]);assert.match(out.children[0].children[2].className,/plan-buy/);
+ assert.match(out.children[0].className,/signal-long/);assert.equal(nodes["notice-active"].textContent,"2 筆");
  send([{...row,symbol:'8888'}],{});assert.doesNotMatch(out.textContent,/8888/);
- expiry();assert.match(out.textContent,/目前無/);assert.doesNotMatch(out.textContent,/9999/);
+ now+=90000;expiry();assert.match(out.textContent,/目前無/);assert.doesNotMatch(out.textContent,/9999/);now-=90000;
  nodes['page-history'].hidden=true;
  handlers.message({source:{},data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,1);
  handlers.message({source:worker,data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,2);
  assert.deepEqual(fetches,[['./quotes.json','omit']]);
  assert.ok(queries.every(q=>q.type==='daytrade-live-query-v1'&&Object.keys(q).length===1));
- doc.hidden=true;send([row]);assert.match(out.textContent,/目前無/);
- doc.hidden=false;now+=89000;send([row]);assert.match(out.textContent,/目前無/);assert.equal(nodes["notice-active"].textContent,"0 筆");
+ send([row]);assert.match(out.textContent,/9999/);doc.hidden=true;send([row]);assert.match(out.textContent,/目前無/);
+ doc.hidden=false;send([]);assert.doesNotMatch(out.textContent,/9999/);now+=89000;send([row]);assert.match(out.textContent,/目前無/);assert.equal(nodes["notice-active"].textContent,"0 筆");
  nodes["notice-refresh"].click();expiry();assert.equal(nodes["notice-active"].textContent,"尚未確認");assert.equal(nodes["notice-worker"].textContent,"未收到回應");
  const before=queries.length;handlers.message({source:worker,data:{type:"daytrade-notification-changed-v1"}});assert.equal(queries.length,before+1);
 });
@@ -76,4 +79,12 @@ test("notification center distinguishes today’s local count from unavailable s
  nodes['page-history-button'].click();await new Promise(r=>setImmediate(r));
  assert.equal(nodes['notice-today'].textContent,'1 次');assert.match(nodes['history-output'].textContent,/連線測試 2 次/);
  fail=true;nodes['notice-refresh'].click();await new Promise(r=>setImmediate(r));assert.equal(nodes['notice-today'].textContent,'無法確認');
+});
+
+test('notification details precede diagnostics and historical details remain explicitly unavailable',()=>{
+ const hist=html.split('<main id="page-history"')[1].split('</main>')[0];
+ assert.ok(hist.indexOf('id="live-notification"')<hist.indexOf('id="notification-center"'));
+ assert.match(hist,/個別歷史通知明細：待確認資料保存授權，暫不保存/);
+ const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
+ assert.doesNotMatch(script,/localStorage|sessionStorage|indexedDB|caches\./);
 });
