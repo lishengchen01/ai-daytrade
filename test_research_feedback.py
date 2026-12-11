@@ -1,5 +1,5 @@
 import unittest
-from research_feedback import operational_review,adoption_review
+from research_feedback import operational_review,adoption_review,daily_review
 from v109_research import normalize,now
 
 class Feedback(unittest.TestCase):
