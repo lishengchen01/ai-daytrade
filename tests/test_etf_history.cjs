@@ -32,7 +32,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  const code=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  let now=Date.parse('2026-12-10T01:13:00Z');class FixedDate extends Date{static now(){return now}}
  function node(){return {hidden:false,children:[],_text:'',className:'',get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ')},set textContent(v){this._text=v;this.children=[]},append(...c){this.children.push(...c)},addEventListener(k,f){this[k]=f}}}
- const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button'])nodes[id]=node();
+ const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button','notice-active','notice-detail','notice-permission','notice-worker','notice-refresh'])nodes[id]=node();
  nodes['page-history'].hidden=true;
  const handlers={},queries=[],worker={postMessage(v){queries.push(v)}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
  const doc={hidden:false,getElementById:id=>nodes[id],createElement:node,addEventListener(k,f){handlers[k]=f}};
@@ -48,6 +48,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  const send=(rows,source=worker)=>handlers.message({source,data:{type:'daytrade-live-result-v1',rows}});
  send([row,{...row,symbol:'8888',issued:now-90000}]);
  const out=nodes['live-notification-output'];
+ assert.equal(nodes["notice-active"].textContent,"1 筆");assert.equal(nodes["notice-detail"].textContent,"可讀取（90秒內）");assert.equal(nodes["notice-worker"].textContent,"本機程式已回應");
  assert.match(out.textContent,/9999 公開名稱/);assert.match(out.textContent,/9999｜做空候選/);
  assert.match(out.textContent,/B級平衡版/);assert.match(out.textContent,/89 秒/);assert.match(out.textContent,/尚未接通/);
  assert.match(out.children[0].children[2].className,/plan-sell/);assert.doesNotMatch(out.textContent,/8888/);
@@ -60,5 +61,19 @@ test('active cards show verified fields, direction color, public name, expiry an
  assert.deepEqual(fetches,[['./quotes.json','omit']]);
  assert.ok(queries.every(q=>q.type==='daytrade-live-query-v1'&&Object.keys(q).length===1));
  doc.hidden=true;send([row]);assert.match(out.textContent,/目前無/);
- doc.hidden=false;now+=89000;send([row]);assert.match(out.textContent,/目前無/);
+ doc.hidden=false;now+=89000;send([row]);assert.match(out.textContent,/目前無/);assert.equal(nodes["notice-active"].textContent,"0 筆");
+ nodes["notice-refresh"].click();expiry();assert.equal(nodes["notice-active"].textContent,"尚未確認");assert.equal(nodes["notice-worker"].textContent,"未收到回應");
+ const before=queries.length;handlers.message({source:worker,data:{type:"daytrade-notification-changed-v1"}});assert.equal(queries.length,before+1);
+});
+
+test('notification center distinguishes today's local count from unavailable storage',async()=>{
+ const now=Date.parse('2026-12-11T03:40:00Z');class Clock extends Date{static now(){return now}}
+ const nodes={};for(const id of ['page-home','page-etf','page-history','page-home-button','page-etf-button','page-history-button','history-output','history-refresh','notice-refresh','notice-today'])nodes[id]={hidden:true,addEventListener(k,f){this[k]=f},setAttribute(){}};
+ const rows=[{day:'2026-12-10',strategy:3,test:0},{day:'2026-12-11',strategy:1,test:2}];
+ let fail=false;
+ const indexedDB={open(){const req={};queueMicrotask(()=>{if(fail){req.onerror();return;}req.result={close(){},transaction(){const tx={objectStore(){return {openCursor(){let i=0;const q={};const next=()=>queueMicrotask(()=>{q.result=i<rows.length?{value:rows[i++],continue:next}:null;q.onsuccess();if(!q.result)queueMicrotask(()=>tx.oncomplete());});next();return q;}}}};return tx;}};req.onsuccess();});return req;}};
+ vm.runInNewContext(code,{document:{getElementById:id=>nodes[id]},window:{scrollTo(){}},indexedDB,Date:Clock,Intl});
+ nodes['page-history-button'].click();await new Promise(r=>setImmediate(r));
+ assert.equal(nodes['notice-today'].textContent,'1 次');assert.match(nodes['history-output'].textContent,/連線測試 2 次/);
+ fail=true;nodes['notice-refresh'].click();await new Promise(r=>setImmediate(r));assert.equal(nodes['notice-today'].textContent,'無法確認');
 });
