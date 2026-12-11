@@ -29,3 +29,21 @@ test('notification click routes warm and cold starts without private URL or mess
  windows=[];await click();assert.deepEqual(urls,['https://example.invalid/app/#notifications']);assert.equal(closed,2);
 });
 test('exact 90 second boundary rejects strategy notification',()=>assert.equal(run({...a,issuedAt:new Date(now-90000).toISOString()}).length,0));
+
+test('successful notification refreshes controlled pages without signal details',async()=>{
+ const handlers={},messages=[];let pending,fail=false;
+ const self={addEventListener:(k,f)=>handlers[k]=f,registration:{scope:'https://example.invalid/app/',showNotification(){return fail?Promise.reject(Error('failure')):Promise.resolve()}},clients:{matchAll:async()=>[{url:'https://example.invalid/app/',postMessage:m=>messages.push(JSON.parse(JSON.stringify(m)))},{url:'https://example.invalid/other/',postMessage(){throw Error('wrong scope')}}]}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{Date:FixedDate,self});
+ const send=async()=>{handlers.push({data:{json:()=>a},waitUntil:v=>{pending=v}});await pending};
+ await send();assert.deepEqual(messages,[{type:'daytrade-notification-changed-v1'}]);fail=true;await send();assert.equal(messages.length,1);
+});
+
+test('warm notification click uses generic fragment even if page is not listening',async()=>{
+ const handlers={},routes=[],messages=[];let pending;
+ const scope='https://example.invalid/app/';
+ const w={url:scope,async focus(){return this},async navigate(u){routes.push(u);return this},postMessage(m){messages.push(m)}};
+ const self={registration:{scope},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[w]}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,Date:FixedDate});
+ handlers.notificationclick({notification:{close(){}},waitUntil:v=>{pending=v}});await pending;
+ assert.deepEqual(routes,[scope+'#notifications']);assert.equal(messages.length,0);
+});

@@ -1,4 +1,4 @@
-const C='daytrade-v1085';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v1086';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -54,6 +54,16 @@ self.addEventListener("message",event=>{
   if(!source||source.type!=="window"||typeof source.url!=="string"||!source.url.startsWith(self.registration.scope)||typeof source.postMessage!=="function")return;
   source.postMessage({type:"daytrade-live-result-v1",rows:pruneLive()});
 });
+// Tell visible pages to refresh counts and query transient memory; no private details.
+async function notifyDisplayChanged(){
+  try{
+    if(!self.clients||typeof self.clients.matchAll!=="function")return;
+    const windows=await self.clients.matchAll({type:"window",includeUncontrolled:false});
+    for(const w of windows)if(typeof w.url==="string"&&w.url.startsWith(self.registration.scope)&&typeof w.postMessage==="function"){
+      try{w.postMessage({type:"daytrade-notification-changed-v1"});}catch(_){}
+    }
+  }catch(_){}
+}
 self.addEventListener('push', event => {
   let payload;
   try { payload = event.data && event.data.json(); } catch (_) { return; }
@@ -76,7 +86,7 @@ self.addEventListener('push', event => {
     body, icon: './icon-192.png', badge: './icon-192.png',
     tag: test ? 'daytrade-remote-test' : 'daytrade-real-' + payload.signalId,
     data: {url: self.registration.scope}
-  }).then(()=>{if(!test)rememberLive(payload,time);return recordNotificationDisplay(test);}).catch(()=>{}));
+  }).then(async()=>{if(!test)rememberLive(payload,time);await recordNotificationDisplay(test);await notifyDisplayChanged();}).catch(()=>{}));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
@@ -89,11 +99,15 @@ self.addEventListener('notificationclick', event => {
         try {
           const focused = await w.focus();
           const target = focused || w;
+          // Navigate to the generic fragment when possible: a warm window may
+          // still be starting or controlled by an older worker and miss a message.
+          if (typeof target.navigate === 'function') {
+            try { if (await target.navigate(route)) return; } catch (_) {}
+          }
           if (typeof target.postMessage === 'function') {
             target.postMessage({type:'daytrade-open-notifications-v1'});
             return;
           }
-          if (typeof target.navigate === 'function') return target.navigate(route);
         } catch (_) { /* fall back to generic app route */ }
       }
     }
