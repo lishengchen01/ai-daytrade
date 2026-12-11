@@ -42,3 +42,51 @@ def adoption_review(category,evidence):
     missing=[key for key in required[category] if evidence.get(key) is not True]
     return {'category':category,'missing':missing,'status':'research_only' if category=='B' else 'blocked' if missing else 'eligible_for_manual_review',
             'deploy_allowed':False}
+
+
+def daily_review(rows, day):
+    """One day of observed operations; no inference of trading outcomes."""
+    rows=[r for r in rows if r.get('checked_at','').startswith(day+'T')]
+    op=operational_review(rows)
+    current=op['by_scanner_version'].get('V1.09.0-shadow')
+    selected=[r for r in rows if r.get('version')=='V1.09.0-shadow' and r.get('coverage_mode')=='m1_trial']
+    completed=[r for r in selected if r['status']=='completed']
+    gates=Counter()
+    for r in completed:
+        gates.update(r.get('gates',{}))
+    enabled=[r.get('observation_enabled') for r in completed]
+    findings=[]
+    if not selected:
+        findings.append('no_current_m1_records')
+    elif not completed:
+        findings.append('no_completed_rounds')
+    else:
+        rate=current['completion_rate']
+        if rate is not None and rate<0.90:
+            findings.append('recorded_completion_below_target')
+        events=current['event_counts']
+        q=events['qualified_count']
+        a=events['attempted_alerts']
+        sent=events['notifications_sent']
+        if q['known_rows']<len(selected) or a['known_rows']<len(selected) or sent['known_rows']<len(selected):
+            findings.append('incomplete_event_counters')
+        elif q['total']==0:
+            findings.append('no_qualified_signal_observed')
+        elif a['total']==0:
+            findings.append('qualified_without_dispatch_attempt_check_guards')
+        elif sent['total']==0:
+            findings.append('dispatch_attempt_without_acceptance')
+        elif sent['total']>0:
+            findings.append('provider_acceptance_not_device_receipt')
+        if enabled and all(v is False for v in enabled):
+            findings.append('independent_observation_disabled')
+        elif not any(v is True for v in enabled):
+            findings.append('independent_observation_unknown')
+        else:
+            findings.append('independent_observation_enabled_in_some_rounds')
+    return {'day':day,'operational_review':op,'findings':findings,
+            'gate_counts_completed_only':dict(gates.most_common()),
+            'independent_enabled_rounds':sum(v is True for v in enabled),
+            'independent_enabled_known_rounds':sum(v is not None for v in enabled),
+            'gate_counts_may_overlap':True,
+            'device_receipt_verified':False,'profitability_measured':False}
