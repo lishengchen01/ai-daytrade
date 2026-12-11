@@ -66,7 +66,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  const before=queries.length;handlers.message({source:worker,data:{type:"daytrade-notification-changed-v1"}});assert.equal(queries.length,before+1);
 });
 
-test('notification center distinguishes today's local count from unavailable storage',async()=>{
+test("notification center distinguishes today’s local count from unavailable storage",async()=>{
  const now=Date.parse('2026-12-11T03:40:00Z');class Clock extends Date{static now(){return now}}
  const nodes={};for(const id of ['page-home','page-etf','page-history','page-home-button','page-etf-button','page-history-button','history-output','history-refresh','notice-refresh','notice-today'])nodes[id]={hidden:true,addEventListener(k,f){this[k]=f},setAttribute(){}};
  const rows=[{day:'2026-12-10',strategy:3,test:0},{day:'2026-12-11',strategy:1,test:2}];
