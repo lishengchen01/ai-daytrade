@@ -99,11 +99,15 @@ self.addEventListener('notificationclick', event => {
         try {
           const focused = await w.focus();
           const target = focused || w;
+          // Navigate to the generic fragment when possible: a warm window may
+          // still be starting or controlled by an older worker and miss a message.
+          if (typeof target.navigate === 'function') {
+            try { if (await target.navigate(route)) return; } catch (_) {}
+          }
           if (typeof target.postMessage === 'function') {
             target.postMessage({type:'daytrade-open-notifications-v1'});
             return;
           }
-          if (typeof target.navigate === 'function') return target.navigate(route);
         } catch (_) { /* fall back to generic app route */ }
       }
     }
