@@ -1,0 +1,23 @@
+name: Research feedback offline checks
+on:
+  pull_request:
+    paths:
+      - 'v109_research.py'
+      - 'research_feedback.py'
+      - 'test_research_feedback.py'
+      - '.github/workflows/research-feedback-ci.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python v109_research.py selftest
+      - run: python -m unittest test_research_feedback -v
