@@ -85,8 +85,33 @@ def daily_review(rows, day):
         else:
             findings.append('independent_observation_enabled_in_some_rounds')
     return {'day':day,'operational_review':op,'findings':findings,
+            'etf_observation':etf_review(completed),
             'gate_counts_completed_only':dict(gates.most_common()),
             'independent_enabled_rounds':sum(v is True for v in enabled),
             'independent_enabled_known_rounds':sum(v is not None for v in enabled),
             'gate_counts_may_overlap':True,
             'device_receipt_verified':False,'profitability_measured':False}
+
+
+def etf_review(rows):
+    """Technical acceptance only; missing counters never mean zero calls."""
+    flags=[r.get('etf_observation_enabled') for r in rows]
+    keys=('calls','valid','invalid','skipped','transport_stop','internal_error')
+    counts={}
+    for k in keys:
+        values=[r.get('diagnostics',{}).get('etf_observation_'+k) for r in rows]
+        values=[v for v in values if type(v) is int and v>=0]
+        counts[k]={'known_rounds':len(values),'total':sum(values) if values else None}
+    active=[r for r in rows if r.get('etf_observation_enabled') is True]
+    state='no_observed_rounds' if not rows else 'unknown'
+    if active:
+        state='enabled_no_valid_observation_confirmed'
+        if any(r.get('diagnostics',{}).get('etf_observation_valid',0)>0 for r in active):
+            state='valid_observation_confirmed'
+    elif rows and all(v is False for v in flags):
+        state='disabled'
+    return {'state':state,'completed_rounds':len(rows),
+            'enabled_rounds':len(active),'known_authorization_rounds':sum(type(v) is bool for v in flags),
+            'counts':counts,'both_products_verified':False,'phone_transport_verified':False,
+            'trading_performance_measured':False,
+            'scope':'aggregate counters only; cannot identify which ETF was valid'}
