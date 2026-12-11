@@ -37,3 +37,13 @@ test('successful notification refreshes controlled pages without signal details'
  const send=async()=>{handlers.push({data:{json:()=>a},waitUntil:v=>{pending=v}});await pending};
  await send();assert.deepEqual(messages,[{type:'daytrade-notification-changed-v1'}]);fail=true;await send();assert.equal(messages.length,1);
 });
+
+test('warm notification click uses generic fragment even if page is not listening',async()=>{
+ const handlers={},routes=[],messages=[];let pending;
+ const scope='https://example.invalid/app/';
+ const w={url:scope,async focus(){return this},async navigate(u){routes.push(u);return this},postMessage(m){messages.push(m)}};
+ const self={registration:{scope},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[w]}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,Date:FixedDate});
+ handlers.notificationclick({notification:{close(){}},waitUntil:v=>{pending=v}});await pending;
+ assert.deepEqual(routes,[scope+'#notifications']);assert.equal(messages.length,0);
+});
