@@ -20,7 +20,7 @@ def operational_review(rows):
         diagnostic_counts=defaultdict(list)
         for r in items:
             for k,v in r.get('diagnostics',{}).items():diagnostic_counts[k].append(v)
-        diagnostics={k:{'known_rows':len(v),'value':max(v) if k=='m1_native_peak' else sum(v)}
+        diagnostics={k:{'known_rows':len(v),'value':max(v) if k in ('m1_native_peak','independent_pool_size') else sum(v)}
                      for k,v in sorted(diagnostic_counts.items())}
         versions[version]={'recorded_rounds':len(items),'status_counts':dict(states),
             'eligible_rounds':eligible,'completed_rounds':completed,
