@@ -1,5 +1,5 @@
 import unittest
-from research_feedback import operational_review,adoption_review,daily_review
+from research_feedback import operational_review,adoption_review,daily_review,etf_review
 from v109_research import normalize,now
 
 class Feedback(unittest.TestCase):
@@ -27,4 +27,20 @@ class Feedback(unittest.TestCase):
         self.assertEqual(a['status'],'eligible_for_manual_review')
         self.assertFalse(a['deploy_allowed'])
         self.assertIn('owner_approval',adoption_review('C',{})['missing'])
+    def test_etf_observation_unknown_and_valid(self):
+        self.assertEqual(etf_review([])['state'],'no_observed_rounds')
+        self.assertEqual(etf_review([{}])['state'],'unknown')
+        self.assertIsNone(etf_review([{}])['counts']['calls']['total'])
+        self.assertEqual(etf_review([{'etf_observation_enabled':False}])['state'],'disabled')
+        row=normalize({'version':'V1.09.0-shadow','checked_at':now().isoformat(),
+            'status':'completed','coverage_mode':'m1_trial','etf_observation_enabled':True,
+            'etf_observation_calls':2,'etf_observation_valid':1,'etf_observation_invalid':1,
+            'symbol':'PRIVATE','direction':'PRIVATE'})
+        self.assertTrue(row['etf_observation_enabled'])
+        self.assertNotIn('PRIVATE',str(row))
+        r=etf_review([row])
+        self.assertEqual(r['state'],'valid_observation_confirmed')
+        self.assertEqual(r['counts']['valid']['total'],1)
+        self.assertFalse(r['both_products_verified'])
+        self.assertFalse(r['phone_transport_verified'])
 if __name__=='__main__':unittest.main()
