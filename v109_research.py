@@ -103,6 +103,7 @@ def normalize(obj):
            'diagnostics': {k: integer(obj.get(k)) for k in DIAGNOSTICS if integer(obj.get(k)) is not None}}
     row.update({k: integer(obj.get(k)) for k in COUNTS})
     row['observation_enabled'] = obj.get('independent_enabled') if type(obj.get('independent_enabled')) is bool else None
+    row['etf_observation_enabled'] = obj.get('etf_observation_enabled') if type(obj.get('etf_observation_enabled')) is bool else None
     g = obj.get('gate_counts')
     row['gates'] = {k: integer(v) for k, v in g.items() if k in GATES and integer(v) is not None} if isinstance(g, dict) else {}
     # Other anonymous gate counts are counted but their arbitrary keys are never exported.
