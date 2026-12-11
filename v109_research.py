@@ -1,4 +1,4 @@
-"""V1.09.1 independent research collector; no orders, market API or push credentials."""
+"""V1.09.2 independent research collector; no orders, market API or push credentials."""
 import argparse
 import csv
 import json
@@ -34,9 +34,22 @@ DIAGNOSTICS = ('bars_missing_opening','bars_missing_internal','bars_missing_late
                'push_stop_authorization','push_stop_after_reservation','push_provider_not_accepted',
                'm1_budget_wait_ms','m1_native_peak','m1_elapsed_ms','independent_calls',
                'independent_valid','independent_candidates','independent_conflicts',
-               'etf_observation_calls','etf_observation_valid','etf_observation_skipped')
+               'independent_pool_size','independent_invalid','independent_skipped',
+               'independent_unavailable','independent_path_evaluations',
+               'independent_internal_error','push_stop_after_reservation',
+               'etf_observation_calls','etf_observation_valid','etf_observation_skipped',
+               'etf_observation_invalid','etf_observation_transport_stop','etf_observation_internal_error')
+PATHS = ('opening_range_breakout','rolling_structure_breakout','relative_volume_breakout',
+         'bar_vwap_pullback','trend_pullback_resume','range_mean_reversion')
+DIAGNOSTICS = tuple(dict.fromkeys(DIAGNOSTICS + tuple('independent_'+kind+'_'+p for p in PATHS for kind in ('evaluated','hit'))))
 COUNTS = ('qualified_count', 'requests', 'push_ready_count', 'attempted_alerts', 'notifications_sent')
-GATES = {'盤後初篩候選數', '策略未通過：跳空幅度未達2至4%', '策略未通過：首根K方向', '量能不足'}
+GATES = {'盤後初篩候選數', '策略未通過：跳空幅度未達2至4%', '策略未通過：首根K方向', '量能不足',
+         '五分鐘策略或當沖資格條件未全數通過','策略未通過：B跳空幅度未達1至5%',
+         '策略未通過：突破後回踩條件未符合','策略未通過：VWAP同方向條件未符合',
+         '策略未通過：B收盤端影線超過30%','策略未通過：首根五分鐘K方向未符合',
+         '策略未通過：B首五分鐘量未達昨日5%','策略前置：首根五分鐘K尚未完整',
+         '族群方向未得到驗證','同業即時行情未通過驗證','同業漲跌方向不一致或平盤',
+         '覆蓋研究節省行情請求','覆蓋研究同業最終驗證失敗','完整多空條件通過'}
 
 
 def now():
@@ -89,6 +102,7 @@ def normalize(obj):
            'block_reason': obj.get('m1_block_reason') if obj.get('m1_block_reason') in BLOCK_REASONS else 'unknown',
            'diagnostics': {k: integer(obj.get(k)) for k in DIAGNOSTICS if integer(obj.get(k)) is not None}}
     row.update({k: integer(obj.get(k)) for k in COUNTS})
+    row['observation_enabled'] = obj.get('independent_enabled') if type(obj.get('independent_enabled')) is bool else None
     g = obj.get('gate_counts')
     row['gates'] = {k: integer(v) for k, v in g.items() if k in GATES and integer(v) is not None} if isinstance(g, dict) else {}
     # Other anonymous gate counts are counted but their arbitrary keys are never exported.
@@ -188,7 +202,8 @@ def report(local, private, project, fetch=True):
                'known_gate_totals': gate_totals, 'other_gate_total': sum(r['other_gate_total'] for r in completed),
                'next_research_focus': focus, 'performance_measured': False,
                'note': 'Counts are scan totals, not unique signals, trades, returns or win rates.'}
-    from research_feedback import operational_review
+    from research_feedback import operational_review, daily_review
+    summary['daily_review'] = daily_review(rows, now().date().isoformat())
     review = operational_review(rows)
     summary['operational_review'] = review
     atomic(local / 'research_summary.json', summary)
@@ -348,8 +363,21 @@ def selftest():
     return 0 if result.wasSuccessful() else 1
 
 
+def local_review(private, day):
+    # Read-only; in-memory DB, no policy fetch, no sync or task changes.
+    from research_feedback import daily_review
+    with closing(sqlite3.connect(':memory:')) as db:
+        db.execute('CREATE TABLE scans (checked_at TEXT PRIMARY KEY, data TEXT NOT NULL)')
+        import_history(db, private)
+        rows = [json.loads(r[0]) for r in db.execute('SELECT data FROM scans WHERE substr(checked_at,1,10)=? ORDER BY checked_at',(day,))]
+    return daily_review(rows, day)
+
+
 def main():
-    parser=argparse.ArgumentParser(); parser.add_argument('action',choices=('install','run','selftest','status')); args=parser.parse_args()
+    parser=argparse.ArgumentParser(); parser.add_argument('action',choices=('install','run','selftest','status','local-review')); args=parser.parse_args()
+    if args.action=='local-review':
+        print(json.dumps(local_review(PRIVATE, now().date().isoformat()),ensure_ascii=False,indent=2))
+        return 0
     if args.action=='selftest': return selftest()
     if args.action=='install':
         if selftest(): return 1
