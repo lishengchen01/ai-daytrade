@@ -2,6 +2,7 @@ name: Research feedback offline checks
 on:
   pull_request:
     paths:
+      - 'install_research_independent.ps1'
       - 'v109_research.py'
       - 'research_feedback.py'
       - 'test_research_feedback.py'
@@ -21,3 +22,11 @@ jobs:
           python-version: '3.12'
       - run: python v109_research.py selftest
       - run: python -m unittest test_research_feedback -v
+      - name: Parse installer without executing tasks
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $tokens=$null
+          $errors=$null
+          [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) 'install_research_independent.ps1'),[ref]$tokens,[ref]$errors) | Out-Null
+          if ($errors.Count) { $errors | Out-String | Write-Error; exit 1 }
