@@ -67,4 +67,23 @@ class Feedback(unittest.TestCase):
     def test_new_session_and_independent_identity(self):
         a=replay_episode_fixture([('d1','a',0,True),('d1','b',0,True),('d2','a',0,True)])
         self.assertEqual((a['daily'],a['episode'],a['reentry']),(3,3,0))
+    def test_early_day_observation_only_not_delivery_failure(self):
+        day='2026-12-14'
+        base={'checked_at':day+'T09:37:00+08:00','version':'V1.09.0-shadow',
+              'coverage_mode':'m1_trial','qualified_count':0,'attempted_alerts':0,
+              'notifications_sent':0,'observation_enabled':True}
+        rows=[{**base,'status':'completed','diagnostics':{'independent_valid':int(i<15),
+                'independent_candidates':int(i<5)}} for i in range(26)]
+        rows += [{**base,'status':'warmup_or_cooldown'} for _ in range(2)]
+        r=daily_review(rows,day)
+        self.assertEqual(r['operational_review']['by_scanner_version']['V1.09.0-shadow']['completion_rate'],1)
+        self.assertEqual(r['independent_research']['counts']['valid']['total'],15)
+        self.assertEqual(r['independent_research']['counts']['candidates']['total'],5)
+        self.assertIn('no_qualified_signal_observed',r['findings'])
+        self.assertFalse(r['device_receipt_verified'])
+        self.assertFalse(r['independent_research']['push_allowed'])
+    def test_missing_counters_remain_unknown(self):
+        r=daily_review([{'checked_at':'2026-12-14T09:37:00+08:00','version':'V1.09.0-shadow','coverage_mode':'m1_trial','status':'completed'}],'2026-12-14')
+        self.assertIn('incomplete_event_counters',r['findings'])
+        self.assertNotIn('no_qualified_signal_observed',r['findings'])
 if __name__=='__main__':unittest.main()
