@@ -78,6 +78,11 @@ def daily_review(rows, day):
             findings.append('dispatch_attempt_without_acceptance')
         elif sent['total']>0:
             findings.append('provider_acceptance_not_device_receipt')
+        dedup=[r.get('diagnostics',{}).get('push_skip_reserved_or_sent') for r in completed]
+        if dedup and all(type(v) is int for v in dedup) and sum(dedup)>0:
+            findings.append('existing_reservation_or_sent_observed')
+        elif any(type(v) is int and v>0 for v in dedup):
+            findings.append('existing_reservation_or_sent_partial_records')
         if enabled and all(v is False for v in enabled):
             findings.append('independent_observation_disabled')
         elif not any(v is True for v in enabled):
