@@ -1,5 +1,5 @@
 import unittest
-from research_feedback import operational_review,adoption_review,daily_review,etf_review
+from research_feedback import operational_review,adoption_review,daily_review,etf_review,independent_review,replay_episode_fixture
 from v109_research import normalize,now
 
 class Feedback(unittest.TestCase):
@@ -43,4 +43,28 @@ class Feedback(unittest.TestCase):
         self.assertEqual(r['counts']['valid']['total'],1)
         self.assertFalse(r['both_products_verified'])
         self.assertFalse(r['phone_transport_verified'])
+    def test_independent_path_sparse_counts(self):
+        p='opening_range_breakout'
+        def row(diag):
+            return {'observation_enabled':True,'diagnostics':diag}
+        a=independent_review([row({'independent_evaluated_'+p:1,'independent_hit_'+p:1,'independent_candidates':1}),
+                              row({'independent_evaluated_'+p:1,'independent_candidates':0}),row({})])
+        self.assertEqual(a['paths'][p]['evaluated'],2)
+        self.assertEqual(a['paths'][p]['hits'],1)
+        self.assertEqual(a['paths'][p]['observed_hit_fraction'],.5)
+        self.assertIsNone(a['paths']['bar_vwap_pullback']['observed_hit_fraction'])
+        self.assertIsNone(a['counts']['valid']['total'])
+        self.assertFalse(a['profitability_measured'] or a['push_allowed'])
+    def test_fixture_missing_never_rearms(self):
+        d='fixture-day'; k='fixture-key'
+        events=[(d,k,i,x) for i,x in enumerate([True,True,None,True,False,True,True])]
+        a=replay_episode_fixture(events)
+        self.assertEqual((a['daily'],a['episode'],a['reentry'],a['unknown']),(1,2,1,1))
+        self.assertFalse(a['deploy_allowed'])
+        self.assertEqual(replay_episode_fixture([(d,k,0,True),(d,k,1,None),(d,k,2,True)])['episode'],1)
+        with self.assertRaises(ValueError):
+            replay_episode_fixture([(d,k,0,True),(d,k,0,False)])
+    def test_new_session_and_independent_identity(self):
+        a=replay_episode_fixture([('d1','a',0,True),('d1','b',0,True),('d2','a',0,True)])
+        self.assertEqual((a['daily'],a['episode'],a['reentry']),(3,3,0))
 if __name__=='__main__':unittest.main()
