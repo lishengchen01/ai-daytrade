@@ -86,6 +86,7 @@ def daily_review(rows, day):
             findings.append('independent_observation_enabled_in_some_rounds')
     return {'day':day,'operational_review':op,'findings':findings,
             'etf_observation':etf_review(completed),
+            'independent_research':independent_review(completed),
             'gate_counts_completed_only':dict(gates.most_common()),
             'independent_enabled_rounds':sum(v is True for v in enabled),
             'independent_enabled_known_rounds':sum(v is not None for v in enabled),
@@ -115,3 +116,70 @@ def etf_review(rows):
             'counts':counts,'both_products_verified':False,'phone_transport_verified':False,
             'trading_performance_measured':False,
             'scope':'aggregate counters only; cannot identify which ETF was valid'}
+
+
+def independent_review(rows):
+    """Technical observation, not a backtest. Sparse hit keys are zero
+    only when the corresponding path was explicitly evaluated."""
+    from v109_research import PATHS
+    active=[r for r in rows if r.get('observation_enabled') is True]
+    def total(key):
+        v=[r.get('diagnostics',{}).get(key) for r in active]
+        known=[x for x in v if type(x) is int and x>=0]
+        return {'known_rounds':len(known),'total':sum(known) if known else None}
+    counts={k:total('independent_'+k) for k in ('calls','valid','invalid','skipped','unavailable','candidates','conflicts','path_evaluations')}
+    paths={}
+    for p in PATHS:
+        evaluated=hits=invalid=0
+        for r in active:
+            d=r.get('diagnostics',{})
+            e=d.get('independent_evaluated_'+p)
+            h=d.get('independent_hit_'+p,0)
+            if e==1 and h in (0,1):
+                evaluated+=1
+                hits+=h
+            elif e not in (None,0) or h!=0:
+                invalid+=1
+        paths[p]={'evaluated':evaluated,'hits':hits,'inconsistent_rows':invalid,
+                  'observed_hit_fraction':hits/evaluated if evaluated and not invalid else None}
+    return {'enabled_rounds':len(active),'counts':counts,'paths':paths,
+            'context_unavailable':['smc_sweep_ob_retest','relative_strength_cross','sector_rank_rotation'],
+            'unique_symbols_measured':False,'overlap_with_formal_measured':False,
+            'profitability_measured':False,'push_allowed':False,
+            'note':'Path hits may overlap. Candidate events are not unique trades. Independent pool excludes original picks; no paired causal comparison.'}
+
+
+def replay_episode_fixture(events):
+    """Offline synthetic Boolean episodes, never called by scanner or dispatch.
+    Compare a daily latch with observed reset/re-entry. None means missing
+    data, and cannot establish a reset. New session starts a fresh latch.
+    No inference from an absent stock in a rotating candidate pool."""
+    seen=set()
+    state={}
+    counts=dict(daily=0,episode=0,continuation=0,reentry=0,unknown=0)
+    last={}
+    for day,key,seq,observed in events:
+        if type(seq) is not int or seq<0 or (observed is not None and type(observed) is not bool):
+            raise ValueError('invalid fixture')
+        k=(day,key)
+        if k in last and seq<=last[k]:
+            raise ValueError('nonmonotonic fixture')
+        last[k]=seq
+        if observed is None:
+            counts['unknown']+=1
+            continue
+        if observed is False:
+            if k in state:state[k]=False
+            continue
+        if k not in seen:
+            seen.add(k)
+            counts['daily']+=1
+        if k not in state:
+            counts['episode']+=1
+        elif state[k] is False:
+            counts['episode']+=1
+            counts['reentry']+=1
+        else:
+            counts['continuation']+=1
+        state[k]=True
+    return {**counts,'fixture_only':True,'deploy_allowed':False}
