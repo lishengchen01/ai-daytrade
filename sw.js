@@ -66,14 +66,14 @@ self.addEventListener("message",event=>{
   source.postMessage(reply);
 });
 // Tell visible pages to refresh counts and query transient memory; no private details.
-async function notifyDisplayChanged(){
+async function notifyDisplayChanged(early=false){
   try{
     if(!self.clients||typeof self.clients.matchAll!=="function")return;
     const windows=await self.clients.matchAll({type:"window",includeUncontrolled:false});
     for(const w of windows)if(typeof w.url==="string"&&w.url.startsWith(self.registration.scope)&&typeof w.postMessage==="function"){
       try{
-        if(w.visibilityState==="visible")w.postMessage({type:"daytrade-live-result-v1",rows:pruneLive().map(({tag,...row})=>row)});
-        w.postMessage({type:"daytrade-notification-changed-v1"});
+        if(early){if(w.visibilityState==="visible")w.postMessage({type:"daytrade-live-result-v1",rows:pruneLive().map(({tag,...row})=>row)});}
+        else w.postMessage({type:"daytrade-notification-changed-v1"});
       }catch(_){}
     }
   }catch(_){}
@@ -107,7 +107,7 @@ self.addEventListener('push', event => {
     if(!test&&displayPending.get(tag)===shown)displayPending.delete(tag);
     if(!ok)return;
     // Deliver transient rows first; IndexedDB counters must not delay cards.
-    await notifyDisplayChanged();
+    if(!test)await notifyDisplayChanged(true);
     await recordNotificationDisplay(test);
     await notifyDisplayChanged();
   }).catch(()=>{}));
