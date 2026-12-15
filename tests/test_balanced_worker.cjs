@@ -47,3 +47,25 @@ test('warm notification click uses generic fragment even if page is not listenin
  handlers.notificationclick({notification:{close(){}},waitUntil:v=>{pending=v}});await pending;
  assert.deepEqual(routes,[scope+'#notifications']);assert.equal(messages.length,0);
 });
+
+test('recent click matches only a still-valid in-memory notification, never reconstructs expired tag',async()=>{
+ let clock=now;class Clock extends Date{static now(){return clock}}
+ const handlers={},received=[],scope='https://example.invalid/app/';let pending;
+ const self={addEventListener:(k,f)=>handlers[k]=f,registration:{scope,showNotification:()=>Promise.resolve()},clients:{matchAll:async()=>[],openWindow:async()=>{}}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{Date:Clock,self});
+ handlers.push({data:{json:()=>a},waitUntil:v=>pending=v});await pending;
+ const click=async tag=>{handlers.notificationclick({notification:{tag,close(){}},waitUntil:v=>pending=v});await pending;};
+ const query=()=>{handlers.message({data:{type:'daytrade-live-query-v1',clicked:true},source:{type:'window',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))}});return received.at(-1);};
+ await click('daytrade-real-'+a.signalId);let r=query();assert.equal(r.clickState,'matched');assert.equal(r.clickedRow.symbol,a.symbol);assert.equal('tag' in r.clickedRow,false);
+ await click('daytrade-real-unrelated');r=query();assert.equal(r.clickState,'unavailable');assert.equal(r.clickedRow,undefined);assert.equal(r.rows.length,1);
+ clock=now+89000;await click('daytrade-real-'+a.signalId);r=query();assert.equal(r.clickState,'unavailable');assert.deepEqual(r.rows,[]);
+});
+test('visible page receives valid transient rows before technical counter completion',async()=>{
+ const handlers={},messages=[];let pending;
+ const scope='https://example.invalid/app/';
+ const self={registration:{scope,showNotification:async()=>{}},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[{url:scope,visibilityState:'visible',postMessage:m=>messages.push(JSON.parse(JSON.stringify(m)))}]}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{Date:FixedDate,self});
+ handlers.push({data:{json:()=>a},waitUntil:v=>pending=v});await pending;
+ assert.equal(messages[0].type,'daytrade-live-result-v1');assert.equal(messages[0].rows[0].symbol,a.symbol);assert.equal('tag' in messages[0].rows[0],false);
+ assert.deepEqual(messages[1],{type:'daytrade-notification-changed-v1'});
+});
