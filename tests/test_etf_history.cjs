@@ -69,6 +69,21 @@ test('active cards show verified fields, direction color, public name, expiry an
  doc.hidden=false;send([]);assert.doesNotMatch(out.textContent,/9999/);now+=89000;send([row]);assert.match(out.textContent,/目前無/);assert.equal(nodes["notice-active"].textContent,"0 筆");
  nodes["notice-refresh"].click();expiry();assert.equal(nodes["notice-active"].textContent,"尚未確認");assert.equal(nodes["notice-worker"].textContent,"未收到回應");
  const before=queries.length;handlers.message({source:worker,data:{type:"daytrade-notification-changed-v1"}});assert.equal(queries.length,before+1);
+ // A push arriving while the owner is using another foreground tab remains readable.
+ now-=89000;nodes['page-history'].hidden=true;nodes['page-home-button'].click();
+ send([row]);assert.doesNotMatch(out.textContent,/9999/);
+ nodes['page-history'].hidden=false;nodes['page-history-button'].click();
+ send([]);assert.match(out.textContent,/9999｜做空候選/);
+ // Tab switching does not extend original issuance expiry.
+ nodes['page-history'].hidden=true;nodes['page-etf-button'].click();
+ now+=89000;expiry();
+ nodes['page-history'].hidden=false;nodes['page-history-button'].click();
+ send([]);assert.doesNotMatch(out.textContent,/9999/);
+ // Background transition still clears all volatile details.
+ now-=89000;send([row]);nodes['page-history'].hidden=true;nodes['page-home-button'].click();
+ doc.hidden=true;handlers.visibilitychange();doc.hidden=false;handlers.visibilitychange();
+ nodes['page-history'].hidden=false;nodes['page-history-button'].click();send([]);
+ assert.doesNotMatch(out.textContent,/9999/);
 });
 
 test("notification center distinguishes today’s local count from unavailable storage",async()=>{
@@ -86,7 +101,7 @@ test("notification center distinguishes today’s local count from unavailable s
 test('notification details precede diagnostics and historical details remain explicitly unavailable',()=>{
  const hist=html.split('<main id="page-history"')[1].split('</main>')[0];
  assert.ok(hist.indexOf('id="live-notification"')<hist.indexOf('id="notification-center"'));
- assert.match(hist,/個別歷史通知明細：待確認資料保存授權，暫不保存/);
+ assert.match(hist,/個別歷史通知明細：富果已確認本人使用及基本方案；交易所保存欄位與期限待確認，目前暫不保存/);
  const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|indexedDB|caches\./);
 });
