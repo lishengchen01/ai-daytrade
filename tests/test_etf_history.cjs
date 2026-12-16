@@ -32,8 +32,8 @@ test('active cards show verified fields, direction color, public name, expiry an
  const code=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  let now=Date.parse('2026-12-10T01:13:00Z');class FixedDate extends Date{static now(){return now}}
  function node(){return {hidden:false,children:[],_text:'',className:'',get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ')},set textContent(v){this._text=v;this.children=[]},append(...c){this.children.push(...c)},addEventListener(k,f){this[k]=f}}}
- const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button','notice-active','notice-detail','notice-permission','notice-worker','notice-refresh','notice-click'])nodes[id]=node();
- nodes['page-history'].hidden=true;
+ const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button','notice-active','notice-detail','notice-permission','notice-worker','notice-refresh','notice-click','foreground-notice','foreground-notice-text','foreground-notice-open'])nodes[id]=node();
+ nodes['page-history'].hidden=true;nodes['foreground-notice'].hidden=true;
  const handlers={},queries=[],worker={postMessage(v){queries.push(v)}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
  const doc={hidden:false,getElementById:id=>nodes[id],createElement:node,addEventListener(k,f){handlers[k]=f}};
  const button=nodes['page-history-button'];let opened=0,clickHandler;
@@ -72,16 +72,17 @@ test('active cards show verified fields, direction color, public name, expiry an
  // A push arriving while the owner is using another foreground tab remains readable.
  now-=89000;nodes['page-history'].hidden=true;nodes['page-home-button'].click();
  send([row]);assert.doesNotMatch(out.textContent,/9999/);
- nodes['page-history'].hidden=false;nodes['page-history-button'].click();
+ assert.equal(nodes['foreground-notice'].hidden,false);assert.match(nodes['foreground-notice-text'].textContent,/9999 公開名稱｜做空候選｜B級平衡版/);
+ nodes['foreground-notice-open'].click();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');
  send([]);assert.match(out.textContent,/9999｜做空候選/);
  // Tab switching does not extend original issuance expiry.
  nodes['page-history'].hidden=true;nodes['page-etf-button'].click();
- now+=89000;expiry();
+ now+=89000;expiry();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');
  nodes['page-history'].hidden=false;nodes['page-history-button'].click();
  send([]);assert.doesNotMatch(out.textContent,/9999/);
  // Background transition still clears all volatile details.
  now-=89000;send([row]);nodes['page-history'].hidden=true;nodes['page-home-button'].click();
- doc.hidden=true;handlers.visibilitychange();doc.hidden=false;handlers.visibilitychange();
+ doc.hidden=true;handlers.visibilitychange();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');doc.hidden=false;handlers.visibilitychange();
  nodes['page-history'].hidden=false;nodes['page-history-button'].click();send([]);
  assert.doesNotMatch(out.textContent,/9999/);
 });
