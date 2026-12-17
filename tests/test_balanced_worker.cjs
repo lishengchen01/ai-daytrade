@@ -103,3 +103,38 @@ test('handoff is bounded by the original expiry and never creates a fresh or exp
  handlers.message({source:{type:'window',id:'owner-app',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))},data:{type:'daytrade-live-query-v1',clicked:true}});
  assert.equal(received.at(-1).clickState,'unavailable');assert.deepEqual(received.at(-1).rows,[]);assert.equal(received.at(-1).clickTicket,undefined);
 });
+
+
+test('cold click previews only the OS-visible text, not an active signal; no new notification storage',async()=>{
+ const original=run({...a,strategyProfile:'B'})[0],scope='https://example.invalid/';
+ assert.deepEqual(Object.keys(original.o.data),['url']);
+ const handlers={},received=[],ready=[],timers=[],routes=[];let clock=now;
+ class Clock extends Date{static now(){return clock}}
+ const source={type:'window',id:'owner',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))};
+ const worker={registration:{scope},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[],openWindow:async u=>{routes.push(u);return {...source,url:u,postMessage:m=>ready.push(m)}}}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self:worker,Date:Clock,setTimeout(f,ms){timers.push({f,ms});return timers.length},clearTimeout(){}});
+ const notification={title:original.t,...original.o,close(){}};
+ handlers.notificationclick({notification,waitUntil:()=>{}});
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual(routes,[scope+'#notifications']);assert.equal(ready[0].type,'daytrade-click-preview-ready-v1');
+ const query=(s=source,clicked=true)=>{handlers.message({source:s,data:{type:'daytrade-live-query-v1',clicked}});return received.at(-1)};
+ let result=query();assert.equal(result.clickState,'unavailable');assert.deepEqual(result.rows,[]);assert.equal(result.clickedRow,undefined);
+ assert.deepEqual(result.clickedNotice,{title:original.t,body:original.o.body,until:now+15000});
+ assert.equal(query({...source,id:'wrong-window'}).clickedNotice,undefined);
+ assert.equal(query(source,false).clickedNotice,undefined);
+ clock=now+15000;assert.equal(query().clickedNotice,undefined);
+ assert.ok(timers.every(x=>x.ms<=15000));
+ // Do not reconstruct a prior row or accept arbitrary title/body/tag.
+ for(const changed of [{title:'9999｜做多候選 <script>'},{body:'forged'},{data:{url:scope+'other'}},{tag:'unrelated'}]){
+  handlers.notificationclick({notification:{...notification,...changed},waitUntil:()=>{}});
+  await new Promise(r=>setImmediate(r));assert.equal(query().clickedNotice,undefined);
+ }
+});
+test('local test click preview is separate from real signals',async()=>{
+ const scope='https://example.invalid/',handlers={},received=[],source={type:'window',id:'owner',url:scope,postMessage:m=>received.push(m)};
+ const worker={registration:{scope},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[],openWindow:async()=>source}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self:worker,Date:FixedDate});
+ let p;handlers.notificationclick({notification:{title:'智慧當沖｜手機通知測試',data:{url:scope,test:true},tag:'daytrade-local-test-v1061',close(){}},waitUntil:v=>p=v});await p;
+ handlers.message({source,data:{type:'daytrade-live-query-v1',clicked:true}});
+ assert.equal(received.at(-1).clickedNotice.title,'智慧當沖｜手機通知測試');assert.equal(received.at(-1).clickState,'test');assert.equal(received.at(-1).rows.length,0);
+});
