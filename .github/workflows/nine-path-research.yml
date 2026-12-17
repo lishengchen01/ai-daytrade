@@ -4,6 +4,9 @@ on:
     paths:
       - 'v109/etf_time_of_day_fixture.py'
       - 'v109/test_context_controls_20261215.py'
+      - 'v109/market_heat_flow.py'
+      - 'v109/test_market_heat_flow.py'
+      - 'v109/MARKET_HEAT_FLOW_20261218.md'
       - 'v109/final_patterns.py'
       - 'v109/robustness_study.py'
       - 'v109/shared_replay.py'
@@ -23,4 +26,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install tzdata
-      - run: python -m unittest v109.test_coverage_strategy_study v109.test_smc_ob_study v109.test_independent_pool_replay v109.test_research_diagnostics v109.test_extended_research v109.test_nine_path_robustness v109.test_context_controls_20261215 -v
+      - run: python -m unittest v109.test_coverage_strategy_study v109.test_smc_ob_study v109.test_independent_pool_replay v109.test_research_diagnostics v109.test_extended_research v109.test_nine_path_robustness v109.test_context_controls_20261215 v109.test_market_heat_flow -v
