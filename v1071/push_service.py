@@ -66,7 +66,7 @@ def _allowed_origin():
     return request.headers.get("Origin") == ORIGIN
 
 
-def create_app():
+def create_app(handoff=None):
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = 8192
 
@@ -77,6 +77,8 @@ def create_app():
             resp.headers["Vary"] = "Origin"
             resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+            resp.headers["Cache-Control"] = "no-store"
+        if request.path == "/api/v1/active-notification":
             resp.headers["Cache-Control"] = "no-store"
         return resp
 
@@ -144,6 +146,20 @@ def create_app():
             "issuedAt": datetime.now(timezone.utc).isoformat()
         }, allow_test=True)
         return jsonify(sent=count)
+
+    @app.post("/api/v1/active-notification")
+    @require_auth
+    def active_notification():
+        if handoff is None:
+            return jsonify(error="bridge_not_enabled"), 503
+        data = request.get_json(silent=True)
+        if (not isinstance(data, dict) or set(data) != {"lookup", "endpoint"}
+            or not _is_apple_endpoint(data.get("endpoint"))):
+            return jsonify(error="unavailable"), 404
+        detail = handoff.get(data.get("lookup"), data.get("endpoint"))
+        if detail is None:
+            return jsonify(error="unavailable"), 404
+        return jsonify(schema="daytrade-live-handoff-v1", row=detail)
 
     return app
 
