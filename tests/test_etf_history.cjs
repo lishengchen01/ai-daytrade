@@ -53,7 +53,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  assert.match(out.textContent,/B級平衡版/);assert.match(out.textContent,/89 秒/);assert.match(out.textContent,/尚未接通/);
  assert.match(out.children[0].children[2].className,/plan-sell/);assert.doesNotMatch(out.textContent,/8888/);
  // Worker restart / empty memory must not erase an already-read valid card.
- handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[row],clickState:"matched",clickedRow:row}});assert.match(out.textContent,/最近點擊已核對/);assert.match(nodes["notice-click"].textContent,/已核對/);
+ handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[row],clickState:"matched",clickedRow:row,clickTicket:17}});assert.match(out.textContent,/最近點擊已核對/);assert.match(nodes["notice-click"].textContent,/已核對/);assert.equal(queries.at(-1).type,"daytrade-live-ack-v1");assert.equal(queries.at(-1).ticket,17);
  handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[row],clickState:"unavailable"}});assert.doesNotMatch(out.textContent,/最近點擊已核對/);assert.match(nodes["notice-click"].textContent,/無法核對/);
  send([]);assert.match(out.textContent,/9999｜做空候選/);assert.equal(nodes["notice-active"].textContent,"1 筆");
  send([{...row,direction:'LONG_CONDITIONS',issued:now}]);assert.match(out.children[0].children[2].className,/plan-buy/);
@@ -64,7 +64,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  handlers.message({source:{},data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,1);
  handlers.message({source:worker,data:{type:'daytrade-open-notifications-v1'}});assert.equal(opened,2);
  assert.deepEqual(fetches,[['./quotes.json','omit']]);
- assert.ok(queries.every(q=>q.type==='daytrade-live-query-v1'&&Object.keys(q).every(k=>['type','clicked'].includes(k))));
+ assert.ok(queries.every(q=>q.type==='daytrade-live-query-v1'&&Object.keys(q).every(k=>['type','clicked'].includes(k))||q.type==='daytrade-live-ack-v1'&&Object.keys(q).every(k=>['type','ticket'].includes(k))));
  send([row]);assert.match(out.textContent,/9999/);doc.hidden=true;send([row]);assert.match(out.textContent,/目前無/);
  doc.hidden=false;send([]);assert.doesNotMatch(out.textContent,/9999/);now+=89000;send([row]);assert.match(out.textContent,/目前無/);assert.equal(nodes["notice-active"].textContent,"0 筆");
  nodes["notice-refresh"].click();expiry();assert.equal(nodes["notice-active"].textContent,"尚未確認");assert.equal(nodes["notice-worker"].textContent,"未收到回應");

@@ -1,4 +1,4 @@
-const C='daytrade-v10810';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v10811';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -35,10 +35,30 @@ function recordNotificationDisplay(test){
 let liveSignals=[];
 let clickContext=null;
 let displayPending=new Map();
+// A bounded, volatile handoff keeps the event alive briefly on platforms that
+// honor waitUntil. It never extends the original signal lifetime or writes data.
+const HANDOFF_MS=15000;
+let pushHolds=new Map(),clickSerial=0;
+function handoff(until){
+  let finish=()=>{},promise=Promise.resolve();
+  const duration=Math.min(HANDOFF_MS,until-Date.now());
+  if(duration>0&&typeof setTimeout==="function"){
+    promise=new Promise(resolve=>{
+      let timer;
+      finish=()=>{if(timer!==undefined&&typeof clearTimeout==="function")clearTimeout(timer);resolve();};
+      timer=setTimeout(finish,duration);
+    });
+  }
+  return {promise,finish};
+}
+function releaseClick(){
+  if(clickContext?.hold)clickContext.hold.finish();
+  clickContext=null;
+}
 function pruneLive(){
   const now=Date.now();
   liveSignals=liveSignals.filter(r=>r.issued<=now&&now-r.issued<90000);
-  if(clickContext&&clickContext.until<=now)clickContext=null;
+  if(clickContext&&clickContext.until<=now)releaseClick();
   return liveSignals;
 }
 function rememberLive(payload,time){
@@ -52,16 +72,30 @@ function rememberLive(payload,time){
   if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,time+90000-Date.now()));
 }
 self.addEventListener("message",event=>{
-  if(!event.data||event.data.type!=="daytrade-live-query-v1")return;
+  if(!event.data||!["daytrade-live-query-v1","daytrade-live-ack-v1"].includes(event.data.type))return;
   const source=event.source;
   if(!source||source.type!=="window"||typeof source.url!=="string"||!source.url.startsWith(self.registration.scope)||typeof source.postMessage!=="function")return;
-  const rows=pruneLive().map(({tag,...row})=>row);
+  pruneLive();
+  if(event.data.type==="daytrade-live-ack-v1"){
+    if(clickContext?.ticket===event.data.ticket&&typeof source.id==="string"&&
+       clickContext.replyClient===source.id&&liveSignals.some(r=>r.tag===clickContext.tag)){
+      clickContext.hold?.finish();
+      pushHolds.get(clickContext.tag)?.finish();
+    }
+    return;
+  }
+  const rows=liveSignals.map(({tag,...row})=>row);
   const reply={type:"daytrade-live-result-v1",rows};
   if(event.data.clicked===true){
     const match=clickContext&&clickContext.tag&&liveSignals.find(r=>r.tag===clickContext.tag);
     reply.clickState=match?"matched":clickContext?.state||"unavailable";
     if(reply.clickState==="matched"&&!match)reply.clickState="unavailable";
-    if(match){const {tag,...row}=match;reply.clickedRow=row;}
+    if(match){
+      const {tag,...row}=match;reply.clickedRow=row;
+      if(typeof source.id==="string"&&clickContext.ticket!==undefined){
+        clickContext.replyClient=source.id;reply.clickTicket=clickContext.ticket;
+      }
+    }
   }
   source.postMessage(reply);
 });
@@ -97,11 +131,21 @@ self.addEventListener('push', event => {
   const body = test ? 'B級標籤介面已載入；這是私人連線測試，並非交易訊號或B級策略啟用證明。' :
     (balanced ? 'B級平衡版｜' : '') + '真實資料條件檢查通過。90秒效期，請複核風控；非下單指令。';
   const tag=test?'daytrade-remote-test':'daytrade-real-'+payload.signalId;
+  let pushHold;
   const shown=self.registration.showNotification(title, {
     body, icon: './icon-192.png', badge: './icon-192.png',
     tag,
     data: {url: self.registration.scope}
-  }).then(()=>{if(!test)rememberLive(payload,time);return true;},()=>false);
+  }).then(()=>{
+    if(!test){
+      rememberLive(payload,time);
+      if(liveSignals.some(r=>r.tag===tag)){
+        pushHolds.get(tag)?.finish();
+        pushHold=handoff(time+90000);pushHolds.set(tag,pushHold);
+      }
+    }
+    return true;
+  },()=>false);
   if(!test)displayPending.set(tag,shown);
   event.waitUntil(shown.then(async ok=>{
     if(!test&&displayPending.get(tag)===shown)displayPending.delete(tag);
@@ -110,7 +154,11 @@ self.addEventListener('push', event => {
     if(!test)await notifyDisplayChanged(true);
     await recordNotificationDisplay(test);
     await notifyDisplayChanged();
-  }).catch(()=>{}));
+    if(pushHold){
+      await pushHold.promise;
+      if(pushHolds.get(tag)===pushHold)pushHolds.delete(tag);
+    }
+  }).catch(()=>{pushHold?.finish();if(pushHolds.get(tag)===pushHold)pushHolds.delete(tag);}));
 });
 self.addEventListener('notificationclick', event => {
   event.notification.close();
@@ -122,9 +170,12 @@ self.addEventListener('notificationclick', event => {
     pruneLive();
     const matched=liveSignals.find(r=>r.tag===tag);
     // No reconstruction from OS notification title, tag or body.
-    clickContext=matched?{tag,state:"matched",until:matched.issued+90000}:
+    releaseClick();
+    const hold=matched?handoff(matched.issued+90000):null;
+    clickContext=matched?{tag,state:"matched",until:matched.issued+90000,ticket:++clickSerial,hold}:
       {state:tag==="daytrade-remote-test"?"test":"unavailable",until:Date.now()+15000};
     if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,clickContext.until-Date.now()));
+    try {
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
     const scope = self.registration.scope;
     const route = scope + '#notifications';
@@ -145,6 +196,7 @@ self.addEventListener('notificationclick', event => {
         } catch (_) { /* fall back to generic app route */ }
       }
     }
-    return self.clients.openWindow ? self.clients.openWindow(route) : undefined;
+    return self.clients.openWindow ? await self.clients.openWindow(route) : undefined;
+    } finally { if(hold)await hold.promise; }
   })());
 });

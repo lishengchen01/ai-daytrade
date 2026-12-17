@@ -69,3 +69,37 @@ test('visible page receives valid transient rows before technical counter comple
  assert.equal(messages[0].type,'daytrade-live-result-v1');assert.equal(messages[0].rows[0].symbol,a.symbol);assert.equal('tag' in messages[0].rows[0],false);
  assert.deepEqual(messages[1],{type:'daytrade-notification-changed-v1'});
 });
+
+test('push and click event handoff stay alive until page confirms the matched row',async()=>{
+ const handlers={},received=[],timers=new Map(),scope='https://example.invalid/app/';let seq=0,pushDone=false,clickDone=false;
+ const worker={registration:{scope,showNotification:async()=>{}},addEventListener:(k,f)=>handlers[k]=f,
+ clients:{matchAll:async()=>[],openWindow:async url=>{assert.equal(url,scope+'#notifications')}}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self:worker,Date:FixedDate,
+ setTimeout(f,ms){timers.set(++seq,{f,ms});return seq},clearTimeout(id){timers.delete(id)}});
+ handlers.push({data:{json:()=>a},waitUntil:p=>p.then(()=>{pushDone=true})});
+ await new Promise(r=>setImmediate(r));assert.equal(pushDone,false);assert.ok([...timers.values()].some(t=>t.ms===15000));
+ handlers.notificationclick({notification:{tag:'daytrade-real-'+a.signalId,close(){}},waitUntil:p=>p.then(()=>{clickDone=true})});
+ await new Promise(r=>setImmediate(r));assert.equal(clickDone,false);
+ const source={type:'window',id:'owner-app',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))};
+ handlers.message({source,data:{type:'daytrade-live-query-v1',clicked:true}});
+ const reply=received.at(-1);assert.equal(reply.clickState,'matched');assert.equal(reply.clickedRow.symbol,a.symbol);assert.ok(Number.isSafeInteger(reply.clickTicket));
+ handlers.message({source:{...source,id:'another-window'},data:{type:'daytrade-live-ack-v1',ticket:reply.clickTicket}});
+ handlers.message({source,data:{type:'daytrade-live-ack-v1',ticket:reply.clickTicket+1}});
+ await new Promise(r=>setImmediate(r));assert.equal(clickDone,false);assert.equal(pushDone,false);
+ handlers.message({source,data:{type:'daytrade-live-ack-v1',ticket:reply.clickTicket}});
+ await new Promise(r=>setImmediate(r));assert.equal(clickDone,true);assert.equal(pushDone,true);
+});
+
+test('handoff is bounded by the original expiry and never creates a fresh or expired row',async()=>{
+ let clock=now;class Clock extends Date{static now(){return clock}}
+ const handlers={},received=[],timers=new Map(),scope='https://example.invalid/app/';let seq=0,done=false;
+ const self={registration:{scope,showNotification:async()=>{}},addEventListener:(k,f)=>handlers[k]=f,clients:{matchAll:async()=>[],openWindow:async()=>{}}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,Date:Clock,setTimeout(f,ms){timers.set(++seq,{f,ms});return seq},clearTimeout(id){timers.delete(id)}});
+ handlers.push({data:{json:()=>({...a,issuedAt:new Date(now-88000).toISOString()})},waitUntil:p=>p.then(()=>{done=true})});
+ await new Promise(r=>setImmediate(r));assert.equal(done,false);assert.ok([...timers.values()].every(t=>t.ms<=2000));
+ clock=now+2000;for(const t of [...timers.values()])t.f();
+ await new Promise(r=>setImmediate(r));assert.equal(done,true);
+ let clicked;handlers.notificationclick({notification:{tag:'daytrade-real-'+a.signalId,close(){}},waitUntil:p=>clicked=p});await clicked;
+ handlers.message({source:{type:'window',id:'owner-app',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))},data:{type:'daytrade-live-query-v1',clicked:true}});
+ assert.equal(received.at(-1).clickState,'unavailable');assert.deepEqual(received.at(-1).rows,[]);assert.equal(received.at(-1).clickTicket,undefined);
+});
