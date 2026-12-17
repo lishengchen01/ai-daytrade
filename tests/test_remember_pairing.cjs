@@ -9,7 +9,7 @@ const STORAGE_KEY = "private-push-pairing-v1073";
 const base = "https://owner-private.example";
 const token = "test-only-48-character-pairing-value-0000000000000000";
 
-function load(storage, sent = 1) {
+function load(storage, sent = 1, backup = null) {
   const els = {};
   const node = id => {
     if (!els[id]) {
@@ -31,6 +31,7 @@ function load(storage, sent = 1) {
     window: {matchMedia:()=>({matches:true}),Notification:notification,PushManager:function(){}},
     Notification: notification,
     navigator: {standalone:true,userAgent:"iPhone", serviceWorker:{
+      getRegistration:async()=>({pushManager:{getSubscription:async()=>({endpoint:"https://web.push.apple.com/a"})}}),
       register:async()=>({}), ready:Promise.resolve({pushManager:{
         getSubscription:async()=>({toJSON:()=>({endpoint:"https://web.push.apple.com/a",keys:{p256dh:"x".repeat(50),auth:"y".repeat(22)}})})
       }})
@@ -43,11 +44,11 @@ function load(storage, sent = 1) {
     setTimeout:()=>1, clearTimeout:()=>{},
     fetch:async (url, opts)=>{
       requests.push({url,opts});
-      return {ok:true,status:200,json:async()=>({sent,publicKey:"e".repeat(87),registered:true})};
+      return {ok:true,status:200,json:async()=>url.endsWith("/active-notification")?backup:({sent,publicKey:"e".repeat(87),registered:true})};
     }
   };
   vm.runInNewContext(script, ctx, {filename:"push-v1071.js"});
-  return {els, requests};
+  return {els, requests, readBackup:ctx.window.daytradeReadPrivateHandoff,ctx};
 }
 
 async function run() {
@@ -123,6 +124,26 @@ async function run() {
   c.els.push1071url.listeners.change();
   assert.equal(c.els.push1071pair.value, "", "saved pairing token not reused with another server");
   assert.equal(otherUrl.has(STORAGE_KEY), false);
+  const go = new Map([[STORAGE_KEY, JSON.stringify({base,token})],["private-push-service-v1071",base]]);
+  const row={symbol:"9999",direction:"SHORT_CONDITIONS",profile:"B",issued:Date.now()-1000,providerAccepted:true};
+  const handoff=load(go,1,{schema:"daytrade-live-handoff-v1",row});
+  const code="a".repeat(32);
+  const recoveredRow=await handoff.readBackup(code);
+  assert.equal(recoveredRow.via,"private-backup");
+  assert.equal(handoff.requests[0].url,base+"/api/v1/active-notification");
+  assert.equal(handoff.requests[0].opts.redirect,"error");
+  assert.equal(handoff.requests[0].opts.cache,"no-store");
+  assert.equal(handoff.requests[0].opts.credentials,"omit");
+  assert.deepEqual(JSON.parse(handoff.requests[0].opts.body),{lookup:code,endpoint:"https://web.push.apple.com/a"});
+  assert.equal(go.size,2);
+  assert.equal(await handoff.readBackup("bad"),null);
+  handoff.ctx.document.hidden=true;
+  assert.equal(await handoff.readBackup(code),null);
+  const old=load(go,1,{schema:"daytrade-live-handoff-v1",row:{...row,issued:Date.now()-90000}});
+  assert.equal(await old.readBackup(code),null);
+  const unpaired=load(new Map(),1,{schema:"daytrade-live-handoff-v1",row});
+  assert.equal(await unpaired.readBackup(code),null);
+  assert.equal(unpaired.requests.length,0);
   console.log("PASS: save on test, readback diagnostics, reopen, missing legacy URL recovery, opt-out, forget, auth failure, URL mismatch");
 }
 

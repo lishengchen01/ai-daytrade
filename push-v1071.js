@@ -131,6 +131,42 @@
       return json;
     } finally {clearTimeout(timeout);}
   }
+  // Private short-lived lookup, only with an already verified remembered
+  // origin/token and this PWA's own existing Apple subscription.
+  // No new storage, redirect, URL query, retry after expiry, or market call.
+  window.daytradeReadPrivateHandoff = async lookup => {
+    if(typeof lookup!=="string"||!/^[0-9a-f]{32}$/.test(lookup))return null;
+    const verified=getRemembered();
+    if(!verified||!homeScreen()||document.hidden||!supported())return null;
+    let cfg;
+    try{cfg=config();}catch(_){return null;}
+    if(cfg.base!==verified.base||cfg.token!==verified.token)return null;
+    try{
+      const reg=await navigator.serviceWorker.getRegistration("./");
+      const sub=await reg?.pushManager?.getSubscription();
+      if(!sub||typeof sub.endpoint!=="string")return null;
+      const u=new URL(sub.endpoint);
+      if(u.protocol!=="https:"||u.username||u.password||u.port&&u.port!=="443"||
+         !(u.hostname==="push.apple.com"||u.hostname.endsWith(".push.apple.com")))return null;
+      if(document.hidden)return null;
+      const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+      try{
+        const res=await fetch(cfg.base+"/api/v1/active-notification",{
+          method:"POST",mode:"cors",cache:"no-store",credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",
+          headers:{"Accept":"application/json","Content-Type":"application/json","Authorization":"Bearer "+cfg.token},
+          body:JSON.stringify({lookup,endpoint:sub.endpoint}),signal:abort.signal
+        });
+        if(!res.ok)return null;
+        const data=await res.json(),r=data?.row,now=Date.now(),still=getRemembered();
+        if(document.hidden||!still||still.base!==cfg.base||still.token!==cfg.token)return null;
+        if(data?.schema!=="daytrade-live-handoff-v1"||!r||r.providerAccepted!==true||
+           typeof r.symbol!=="string"||!/^[0-9]{4,6}$/.test(r.symbol)||
+           !["LONG_CONDITIONS","SHORT_CONDITIONS"].includes(r.direction)||
+           !["A","B"].includes(r.profile)||!Number.isSafeInteger(r.issued)||r.issued>now||now-r.issued>=90000)return null;
+        return {symbol:r.symbol,direction:r.direction,profile:r.profile,issued:r.issued,via:"private-backup"};
+      }finally{clearTimeout(timer);}
+    }catch(_){return null;}
+  };
   async function registration() {
     await navigator.serviceWorker.register("./sw.js", {scope:"./"});
     return navigator.serviceWorker.ready;

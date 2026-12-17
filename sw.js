@@ -1,4 +1,4 @@
-const C='daytrade-v10811';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v10812';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -61,12 +61,19 @@ function pruneLive(){
   if(clickContext&&clickContext.until<=now)releaseClick();
   return liveSignals;
 }
+function lookupId(tag){
+  return typeof tag==="string"&&/^daytrade-ref-[0-9a-f]{32}$/.test(tag)?tag.slice(13):null;
+}
+function signalTag(payload){
+  return typeof payload.handoffId==="string"&&/^[0-9a-f]{32}$/.test(payload.handoffId)?
+    "daytrade-ref-"+payload.handoffId:"daytrade-real-"+payload.signalId;
+}
 function rememberLive(payload,time){
   if(time>Date.now()||Date.now()-time>=90000)return;
   pruneLive();
   const row={symbol:payload.symbol,direction:payload.direction,issued:time,profile:payload.strategyProfile==="B"?"B":"A"};
   liveSignals=liveSignals.filter(r=>!(r.symbol===row.symbol&&r.direction===row.direction));
-  liveSignals.push({...row,tag:'daytrade-real-'+payload.signalId});
+  liveSignals.push({...row,tag:signalTag(payload)});
   liveSignals=liveSignals.slice(-20);
   // Workers can be suspended; prune again before every response.
   if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,time+90000-Date.now()));
@@ -78,7 +85,7 @@ self.addEventListener("message",event=>{
   pruneLive();
   if(event.data.type==="daytrade-live-ack-v1"){
     if(clickContext?.ticket===event.data.ticket&&typeof source.id==="string"&&
-       clickContext.replyClient===source.id&&liveSignals.some(r=>r.tag===clickContext.tag)){
+       clickContext.replyClient===source.id&&(clickContext.state==="backup"||liveSignals.some(r=>r.tag===clickContext.tag))){
       clickContext.hold?.finish();
       pushHolds.get(clickContext.tag)?.finish();
     }
@@ -90,6 +97,10 @@ self.addEventListener("message",event=>{
     const match=clickContext&&clickContext.tag&&liveSignals.find(r=>r.tag===clickContext.tag);
     reply.clickState=match?"matched":clickContext?.state||"unavailable";
     if(reply.clickState==="matched"&&!match)reply.clickState="unavailable";
+    if(!match&&clickContext?.lookup&&typeof source.id==="string"){
+      clickContext.state="backup";reply.clickState="backup";clickContext.replyClient=source.id;
+      reply.lookupId=clickContext.lookup;reply.clickTicket=clickContext.ticket;
+    }
     if(match){
       const {tag,...row}=match;reply.clickedRow=row;
       if(typeof source.id==="string"&&clickContext.ticket!==undefined){
@@ -130,7 +141,7 @@ self.addEventListener('push', event => {
     payload.symbol + '｜' + (payload.direction === 'LONG_CONDITIONS' ? '做多候選' : '做空候選');
   const body = test ? 'B級標籤介面已載入；這是私人連線測試，並非交易訊號或B級策略啟用證明。' :
     (balanced ? 'B級平衡版｜' : '') + '真實資料條件檢查通過。90秒效期，請複核風控；非下單指令。';
-  const tag=test?'daytrade-remote-test':'daytrade-real-'+payload.signalId;
+  const tag=test?'daytrade-remote-test':signalTag(payload);
   let pushHold;
   const shown=self.registration.showNotification(title, {
     body, icon: './icon-192.png', badge: './icon-192.png',
@@ -171,9 +182,11 @@ self.addEventListener('notificationclick', event => {
     const matched=liveSignals.find(r=>r.tag===tag);
     // No reconstruction from OS notification title, tag or body.
     releaseClick();
-    const hold=matched?handoff(matched.issued+90000):null;
-    clickContext=matched?{tag,state:"matched",until:matched.issued+90000,ticket:++clickSerial,hold}:
-      {state:tag==="daytrade-remote-test"?"test":"unavailable",until:Date.now()+15000};
+    const lookup=lookupId(tag),until=matched?matched.issued+90000:Date.now()+HANDOFF_MS;
+    const hold=matched||lookup?handoff(until):null;
+    clickContext=matched?{tag,state:"matched",lookup,until,ticket:++clickSerial,hold}:
+      lookup?{tag,state:"backup",lookup,until,ticket:++clickSerial,hold}:
+      {state:tag==="daytrade-remote-test"?"test":"unavailable",until};
     if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,clickContext.until-Date.now()));
     try {
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
