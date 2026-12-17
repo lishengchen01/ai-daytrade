@@ -205,4 +205,4 @@ def start_loopback(root, token, binding, *, port=PORT):
         server.shutdown()
         server.server_close()
         store.clear()
-    return store, close
+    return store, close, server.server_port

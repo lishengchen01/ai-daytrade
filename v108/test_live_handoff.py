@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from .live_handoff import (VolatileHandoff, attach_lookup, bridge_token,
-                          publish_accepted, MARKER, MAX_ROWS, PORT)
+                          publish_accepted, MARKER, MAX_ROWS, PORT, start_loopback)
 
 ENDPOINT = "https://example.push.apple.com/synthetic-only"
 FINGERPRINT = hashlib.sha256(ENDPOINT.encode()).hexdigest()
@@ -81,6 +81,33 @@ class HandoffTests(unittest.TestCase):
                 self.assertNotIn("signalId", json.loads(kw["body"]))
             (root / MARKER).unlink()
             self.assertFalse(publish_accepted(copy, FINGERPRINT, root))
+
+    def test_separate_loopback_ingress_token_and_origin(self):
+        from http.client import HTTPConnection
+        import time
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            token = "a"*64
+            (root / MARKER).write_text(json.dumps({"schema":"live-handoff-v1","owner_approved":True,"enabled":True,"token":token}))
+            store, close, port = start_loopback(root, token, lambda:FINGERPRINT, port=0)
+            try:
+                row = {**self.row,"issuedAt":datetime.fromtimestamp(time.time()-1,timezone.utc).isoformat()}
+                def post(secret, origin=None):
+                    c=HTTPConnection("127.0.0.1",port,timeout=2)
+                    h={"Authorization":"Bearer "+secret,"Content-Type":"application/json"}
+                    if origin: h["Origin"]=origin
+                    try:
+                        c.request("POST","/ingest",body=json.dumps(row),headers=h)
+                        return c.getresponse().status
+                    finally: c.close()
+                self.assertEqual(post("b"*64),401)
+                self.assertEqual(post(token,"https://example.invalid"),404)
+                self.assertEqual(post(token),204)
+                self.assertIsNotNone(store.get(LOOKUP,ENDPOINT))
+                (root / MARKER).unlink()
+                self.assertEqual(post(token),401)
+            finally:
+                close()
 
 if __name__ == "__main__":
     unittest.main()

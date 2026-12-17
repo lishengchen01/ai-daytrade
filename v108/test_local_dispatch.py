@@ -205,6 +205,31 @@ class PrivateDispatchTests(unittest.TestCase):
         self.assertEqual(self._dispatch(delivery=lambda p: 1)["push_mode"],
                          MODE_DISABLED)
 
+    def _enable_handoff_fixture(self):
+        from .live_handoff import MARKER
+        (self.root / MARKER).write_text(json.dumps({"schema":"live-handoff-v1",
+            "owner_approved":True,"enabled":True,"token":"a"*64}))
+
+    def test_accepted_delivery_can_publish_only_once_with_original_timestamp(self):
+        self._write_config(); self._prepare_local_device(); self._enable_handoff_fixture()
+        sent=[]
+        with patch("v108.live_handoff.publish_accepted") as publish:
+            first=self._dispatch(delivery=lambda p:sent.append(p) or 1)
+            second=self._dispatch(delivery=lambda p:self.fail("duplicate"))
+            self.assertEqual(first["notifications_sent"],1)
+            self.assertEqual(second["notifications_sent"],0)
+            self.assertEqual(len(sent),1)
+            self.assertRegex(sent[0]["handoffId"],r"^[0-9a-f]{32}$")
+            self.assertEqual(sent[0]["issuedAt"],self.signal["at"])
+            publish.assert_called_once_with(sent[0],self.optin["device_sha256"],self.root)
+
+    def test_unaccepted_delivery_never_publishes_even_with_handoff_optin(self):
+        self._write_config(); self._prepare_local_device(); self._enable_handoff_fixture()
+        with patch("v108.live_handoff.publish_accepted") as publish:
+            out=self._dispatch(delivery=lambda p:0)
+            self.assertEqual(out["notifications_sent"],0)
+            publish.assert_not_called()
+
     def test_public_flask_has_no_signal_submission_api(self):
         app = create_app().test_client()
         headers = {"Origin": "https://lishengchen01.github.io"}

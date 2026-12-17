@@ -20,7 +20,7 @@ if __name__ == "__main__":
 
     if token and binding():
         try:
-            store, close = start_loopback(root, token, binding)
+            store, close, _ = start_loopback(root, token, binding)
         except OSError:
             print("Private volatile relay unavailable; existing push remains active.")
     try:
