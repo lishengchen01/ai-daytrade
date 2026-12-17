@@ -1,0 +1,20 @@
+name: Notification history synthetic checks
+on:
+  pull_request:
+    paths:
+      - 'research/notification_history_preview.cjs'
+      - 'research/notification_history_candidate.md'
+      - 'tests/test_notification_history_preview.cjs'
+      - '.github/workflows/notification-history-preview.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test tests/test_notification_history_preview.cjs
+      - run: '! grep -q notification_history_preview index.html sw.js'
