@@ -1,0 +1,22 @@
+name: Private volatile handoff candidate
+on:
+  pull_request:
+    paths:
+      - 'v108/live_handoff.py'
+      - 'v108/local_dispatch.py'
+      - 'v108/test_live_handoff*.py'
+      - 'v1071/push_service.py'
+      - 'v1071/serve.py'
+      - '.github/workflows/private-live-handoff-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r v1071/requirements.txt
+      - run: python -m unittest v108.test_live_handoff v108.test_live_handoff_route v108.test_local_dispatch v1071.test_backend -v

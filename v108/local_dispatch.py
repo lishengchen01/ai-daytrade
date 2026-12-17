@@ -229,13 +229,25 @@ def dispatch_from_private_audit(
                 out["push_stop_after_reservation"] += 1
                 break
             out["attempted_alerts"] += 1
+            # Optional separate, owner-enabled volatile lookup. Original push
+            # stays independent; failure does not suppress or retry it.
+            from .live_handoff import attach_lookup, publish_accepted
             try:
-                accepted = delivery(payload)
+                delivery_payload = attach_lookup(payload, private_root)
+            except Exception:
+                delivery_payload = payload
+            try:
+                accepted = delivery(delivery_payload)
                 accepted = accepted if type(accepted) is int and accepted >= 0 else 0
             except Exception:
                 accepted = 0
             out["notifications_sent"] += accepted
             if accepted==0:out["push_provider_not_accepted"] += 1
+            if accepted == 1 and "handoffId" in delivery_payload and release_ok():
+                try:
+                    publish_accepted(delivery_payload, cfg["device_sha256"], private_root)
+                except Exception:
+                    pass
             try:
                 _record_provider_acceptance(
                     payload["signalId"], accepted,
