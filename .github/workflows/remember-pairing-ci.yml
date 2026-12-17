@@ -27,4 +27,4 @@ jobs:
         run: |
           grep -q 'id="push1073remember"' index.html
           grep -q 'id="push1073forget"' index.html
-          grep -q "daytrade-v10811" sw.js
+          grep -q "daytrade-v10812" sw.js

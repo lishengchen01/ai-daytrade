@@ -41,7 +41,9 @@ test('active cards show verified fields, direction color, public name, expiry an
  button.click=()=>{opened++;nodes['page-history'].hidden=false;clickHandler()};
  let expiry,fetches=[],cleared;
  const location={hash:'#notifications',pathname:'/app/',search:''};
- vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},location,history:{replaceState(a,b,c){cleared=c;location.hash=''}},window:{addEventListener(){}},fetch:async(u,o)=>{fetches.push([u,o.credentials]);return {ok:true,json:async()=>({rows:[{symbol:'9999',name:'公開名稱'},{symbol:'8888',name:'另一名稱'}]})}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
+ let backupReply=null,backupCalls=[];
+ const win={addEventListener(){},daytradeReadPrivateHandoff:async lookup=>{backupCalls.push(lookup);return await backupReply;}};
+ vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},location,history:{replaceState(a,b,c){cleared=c;location.hash=''}},window:win,fetch:async(u,o)=>{fetches.push([u,o.credentials]);return {ok:true,json:async()=>({rows:[{symbol:'9999',name:'公開名稱'},{symbol:'8888',name:'另一名稱'}]})}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
  assert.equal(opened,1);assert.equal(cleared,'/app/');
  await new Promise(resolve=>setImmediate(resolve));
  const row={symbol:'9999',direction:'SHORT_CONDITIONS',profile:'B',issued:now-1000};
@@ -85,6 +87,23 @@ test('active cards show verified fields, direction color, public name, expiry an
  doc.hidden=true;handlers.visibilitychange();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');doc.hidden=false;handlers.visibilitychange();
  nodes['page-history'].hidden=false;nodes['page-history-button'].click();send([]);
  assert.doesNotMatch(out.textContent,/9999/);
+ // Cold-click recovery shows the exact verified row, not a guessed history.
+ const lookup="a".repeat(32);
+ backupReply={...row,via:"private-backup"};
+ handlers.message({source:worker,data:{type:"daytrade-open-notifications-v1"}});
+ handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[],clickState:"backup",lookupId:lookup,clickTicket:25}});
+ await new Promise(r=>setImmediate(r));
+ assert.deepEqual(backupCalls,[lookup]);
+ assert.match(out.textContent,/9999｜做空候選/);assert.match(out.textContent,/私人備援核對/);
+ assert.match(nodes["notice-click"].textContent,/私人備援核對/);
+ assert.equal(queries.at(-1).ticket,25);
+ // A background transition destroys the foreground snapshot and invalidates in-flight recovery.
+ let resolveBackup;backupReply=new Promise(r=>resolveBackup=r);
+ handlers.message({source:worker,data:{type:"daytrade-open-notifications-v1"}});
+ handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[],clickState:"backup",lookupId:lookup,clickTicket:26}});
+ doc.hidden=true;handlers.visibilitychange();resolveBackup({...row,via:"private-backup"});
+ await new Promise(r=>setImmediate(r));
+ assert.doesNotMatch(out.textContent,/9999/);assert.notEqual(queries.at(-1).ticket,26);
 });
 
 test("notification center distinguishes today’s local count from unavailable storage",async()=>{

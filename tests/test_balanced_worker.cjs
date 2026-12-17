@@ -103,3 +103,25 @@ test('handoff is bounded by the original expiry and never creates a fresh or exp
  handlers.message({source:{type:'window',id:'owner-app',url:scope,postMessage:m=>received.push(JSON.parse(JSON.stringify(m)))},data:{type:'daytrade-live-query-v1',clicked:true}});
  assert.equal(received.at(-1).clickState,'unavailable');assert.deepEqual(received.at(-1).rows,[]);assert.equal(received.at(-1).clickTicket,undefined);
 });
+
+test('cold worker uses only opaque lookup from notification click, never reconstructs stock data',async()=>{
+ const handlers={},messages=[],routes=[],scope='https://example.invalid/app/',lookup='a'.repeat(32);let pending;
+ const self={registration:{scope},addEventListener:(k,f)=>handlers[k]=f,
+   clients:{matchAll:async()=>[],openWindow:async url=>routes.push(url)}};
+ vm.runInNewContext(fs.readFileSync('sw.js','utf8'),{self,Date:FixedDate});
+ handlers.notificationclick({notification:{tag:'daytrade-ref-'+lookup,title:'9999｜做多候選',close(){}},waitUntil:p=>pending=p});await pending;
+ const source={type:'window',id:'owner',url:scope,postMessage:m=>messages.push(JSON.parse(JSON.stringify(m)))};
+ handlers.message({source,data:{type:'daytrade-live-query-v1',clicked:true}});
+ const reply=messages.at(-1);assert.equal(reply.clickState,'backup');assert.equal(reply.lookupId,lookup);
+ assert.deepEqual(reply.rows,[]);assert.equal(reply.clickedRow,undefined);assert.deepEqual(routes,[scope+'#notifications']);
+ assert.doesNotMatch(JSON.stringify(reply),/9999|LONG_CONDITIONS|SHORT_CONDITIONS/);
+ handlers.message({source:{...source,url:'https://other.invalid/'},data:{type:'daytrade-live-query-v1',clicked:true}});
+ assert.equal(messages.length,1);
+});
+
+test('opaque reference is used as tag without market identifiers, legacy notification unchanged',()=>{
+ const lookup='b'.repeat(32),shown=run({...a,handoffId:lookup})[0];
+ assert.equal(shown.o.tag,'daytrade-ref-'+lookup);
+ assert.deepEqual(JSON.parse(JSON.stringify(shown.o.data)),{url:'https://example.invalid/'});
+ assert.equal(run({...a,handoffId:'bad'})[0].o.tag,'daytrade-real-'+a.signalId);
+});
