@@ -106,3 +106,28 @@ test('notification details precede diagnostics and historical details remain exp
  const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  assert.doesNotMatch(script,/localStorage|sessionStorage|indexedDB|caches\./);
 });
+
+
+test('OS click text preview is separate from valid cards, bounded and cleared on hide',()=>{
+ const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
+ let clock=Date.parse('2026-12-17T01:00:00Z');class Clock extends Date{static now(){return clock}}
+ function node(){return {hidden:false,children:[],_text:'',get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ')},set textContent(v){this._text=v;this.children=[]},append(...c){this.children.push(...c)},addEventListener(k,f){this[k]=f}}}
+ const nodes=new Map(),get=id=>{if(!nodes.has(id))nodes.set(id,node());return nodes.get(id)};
+ const listeners={},requests=[],timers=new Map();let serial=0;
+ const worker={postMessage:m=>requests.push(m)},sw={controller:worker,addEventListener(k,f){listeners[k]=f}};
+ const doc={hidden:false,getElementById:get,createElement:node,addEventListener(k,f){listeners[k]=f}};
+ const button=get('page-history-button');button.addEventListener=(k,f)=>{button.handler=f};button.click=()=>{get('page-history').hidden=false;button.handler()};
+ const location={hash:'#notifications',pathname:'/app/',search:''};
+ vm.runInNewContext(script,{document:doc,navigator:{serviceWorker:sw},window:{addEventListener(){}},location,history:{replaceState(){location.hash=''}},Date:Clock,Intl,setInterval(){},setTimeout(f,ms){timers.set(++serial,{f,ms});return serial},clearTimeout(id){timers.delete(id)}});
+ const send=(p,source=worker)=>listeners.message({source,data:{type:'daytrade-live-result-v1',rows:[],clickState:'unavailable',clickedNotice:p}});
+ const p={title:'9999｜做空候選',body:'B級平衡版｜真實資料條件檢查通過。90秒效期，請複核風控；非下單指令。',until:clock+15000};
+ send(p,{});assert.doesNotMatch(get('notice-click-preview').textContent,/9999/);
+ send({...p,until:clock+15001});assert.doesNotMatch(get('notice-click-preview').textContent,/9999/);
+ send(p);assert.match(get('notice-click-preview').textContent,/9999｜做空候選/);assert.match(get('notice-click-preview').textContent,/不是目前有效訊號/);assert.match(get('notice-click-preview').textContent,/B級平衡版/);
+ assert.equal(get('notice-active').textContent,'0 筆');assert.doesNotMatch(get('live-notification-output').textContent,/9999/);
+ assert.equal(get('notice-click-preview').hidden,false);
+ clock+=15000;for(const t of [...timers.values()])t.f();
+ assert.equal(get('notice-click-preview').hidden,true);assert.equal(get('notice-click-preview').textContent,'');
+ send({...p,until:clock+1000});assert.equal(get('notice-click-preview').hidden,false);
+ doc.hidden=true;listeners.visibilitychange();assert.equal(get('notice-click-preview').hidden,true);
+});
