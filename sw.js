@@ -1,4 +1,4 @@
-const C='daytrade-v10811';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
+const C='daytrade-v10813';self.addEventListener('install',e=>e.waitUntil(caches.open(C).then(c=>c.addAll(['./','./index.html','./extra.js','./dashboard.js','./monitor.js','./intraday-v106.js','./notifier-v1061.js','./push-v1071.js','./manifest.webmanifest','./icon-192.png','./icon-512.png'])).then(()=>self.skipWaiting())));self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('daytrade-')&&k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));self.addEventListener('fetch',e=>{let u=new URL(e.request.url);if(e.request.method==='GET'&&u.origin===location.origin&&!u.pathname.endsWith('/quotes.json'))e.respondWith(fetch(e.request).catch(()=>caches.match(e.request)));});
 // Prepared for VERIFIED private Web Push transport only. No subscription/backend exists yet.
 // Technical daily counters only: no payload, symbol, direction, or signal timestamp.
 function recordNotificationDisplay(test){
@@ -90,6 +90,11 @@ self.addEventListener("message",event=>{
     const match=clickContext&&clickContext.tag&&liveSignals.find(r=>r.tag===clickContext.tag);
     reply.clickState=match?"matched":clickContext?.state||"unavailable";
     if(reply.clickState==="matched"&&!match)reply.clickState="unavailable";
+    // Display text from the notification the owner actually opened, not a
+    // reconstructed signal. No timestamp/price/validity is inferred.
+    if(!match&&clickContext?.preview&&clickContext.clientId===source.id&&typeof source.id==="string"){
+      reply.clickedNotice={...clickContext.preview,until:clickContext.until};
+    }
     if(match){
       const {tag,...row}=match;reply.clickedRow=row;
       if(typeof source.id==="string"&&clickContext.ticket!==undefined){
@@ -160,7 +165,21 @@ self.addEventListener('push', event => {
     }
   }).catch(()=>{pushHold?.finish();if(pushHolds.get(tag)===pushHold)pushHolds.delete(tag);}));
 });
+// Read only the existing OS-visible text on an explicit click. Never inspect
+// stored notification lists, reconstruct an active row, or add data to the OS
+// notification. Unknown/old timestamps are deliberately not treated as valid.
+function clickedText(n){
+  if(!n||n.data?.url!==self.registration.scope||typeof n.tag!=="string")return null;
+  const title=n.title;
+  if(typeof title!=="string")return null;
+  if(n.tag==="daytrade-remote-test"&&title==="智慧當沖｜B版介面連線測試")return {title};
+  if(n.tag==="daytrade-local-test-v1061"&&n.data.test===true&&title==="智慧當沖｜手機通知測試")return {title};
+  if(!n.tag.startsWith("daytrade-real-")||!/^\d{4,6}｜做[多空]候選$/.test(title))return null;
+  const expected="真實資料條件檢查通過。90秒效期，請複核風控；非下單指令。";
+  return n.body===expected||n.body==="B級平衡版｜"+expected?{title,body:n.body}:null;
+}
 self.addEventListener('notificationclick', event => {
+  const preview=clickedText(event.notification);
   event.notification.close();
   // Generic route only: no symbol, direction, timestamp or signal ID in URL.
   const tag=event.notification.tag;
@@ -169,11 +188,21 @@ self.addEventListener('notificationclick', event => {
     if(pending)await pending;
     pruneLive();
     const matched=liveSignals.find(r=>r.tag===tag);
-    // No reconstruction from OS notification title, tag or body.
+    // Never reconstruct a live row from OS notification title, tag or body.
     releaseClick();
-    const hold=matched?handoff(matched.issued+90000):null;
+    const until=matched?matched.issued+90000:Date.now()+15000;
+    const hold=(matched||preview)?handoff(until):null;
     clickContext=matched?{tag,state:"matched",until:matched.issued+90000,ticket:++clickSerial,hold}:
-      {state:tag==="daytrade-remote-test"?"test":"unavailable",until:Date.now()+15000};
+      {state:tag==="daytrade-remote-test"||tag==="daytrade-local-test-v1061"?"test":"unavailable",until,preview,hold};
+    const context=clickContext;
+    // Send only a generic ready notice after the chosen window is known. A
+    // cold page may have queried before openWindow returned its client ID.
+    function bindPreview(client){
+      if(clickContext!==context||!context.preview||typeof client?.id!=="string"||
+         typeof client.url!=="string"||!client.url.startsWith(self.registration.scope))return;
+      context.clientId=client.id;
+      try{client.postMessage({type:"daytrade-click-preview-ready-v1"});}catch(_){}
+    }
     if(typeof setTimeout==="function")setTimeout(pruneLive,Math.max(0,clickContext.until-Date.now()));
     try {
     const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
@@ -187,16 +216,18 @@ self.addEventListener('notificationclick', event => {
           // Navigate to the generic fragment when possible: a warm window may
           // still be starting or controlled by an older worker and miss a message.
           if (typeof target.navigate === 'function') {
-            try { if (await target.navigate(route)) return; } catch (_) {}
+            try { const navigated=await target.navigate(route);if(navigated){bindPreview(navigated);return;} } catch (_) {}
           }
           if (typeof target.postMessage === 'function') {
+            bindPreview(target);
             target.postMessage({type:'daytrade-open-notifications-v1'});
             return;
           }
         } catch (_) { /* fall back to generic app route */ }
       }
     }
-    return self.clients.openWindow ? await self.clients.openWindow(route) : undefined;
+    if(self.clients.openWindow){const target=await self.clients.openWindow(route);bindPreview(target);return target;}
     } finally { if(hold)await hold.promise; }
   })());
 });
+
