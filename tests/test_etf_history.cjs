@@ -141,5 +141,5 @@ test('new attack-defense panel explicitly uses unavailable plan values, never fa
  assert.doesNotMatch(plan,/46\.15|47\.75|49\.00/);assert.match(plan,/突破及回測/);assert.match(plan,/待接通/);
  const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  assert.doesNotMatch(script,/plan-ladder|plan-preview|localStorage|sessionStorage|indexedDB/);
- assert.match(html,/每股 100 元（含）/);assert.match(html,/本頁不顯示私人掃描器是否正在運作/);
+ assert.match(html,/每股 100 元（含）/);assert.match(html,/公開首頁不顯示私人掃描器即時狀態/);
 });
