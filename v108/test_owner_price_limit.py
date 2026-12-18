@@ -1,4 +1,5 @@
 """Offline regression for the owner's inclusive TWD 100 notification limit."""
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -79,7 +80,7 @@ class OwnerPriceLimitTests(unittest.TestCase):
                 device_sha256=hashlib.sha256(b"synthetic").hexdigest())), encoding="utf-8")
             (root / "vapid-private.pem").write_text("synthetic", encoding="utf-8")
             db = root / "push.sqlite3"
-            with sqlite3.connect(db) as connection:
+            with closing(sqlite3.connect(db)) as connection, connection:
                 connection.execute("CREATE TABLE sent(signal_id TEXT PRIMARY KEY, sent_at TEXT)")
             absent = self.signal("1002")
             del absent["owner_price_ok"]
@@ -102,7 +103,7 @@ class OwnerPriceLimitTests(unittest.TestCase):
             self.assertEqual(later["notifications_sent"], 1)
             self.assertEqual([call.args[0]["symbol"] for call in sent.call_args_list],
                              ["1003", "1004", "1000"])
-            with sqlite3.connect(db) as connection:
+            with closing(sqlite3.connect(db)) as connection, connection:
                 ids = [r[0] for r in connection.execute("SELECT signal_id FROM local_dispatch_attempts")]
             self.assertEqual(len(ids), 3)
             self.assertFalse(any(":1001:" in i or ":1002:" in i for i in ids))
