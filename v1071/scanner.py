@@ -15,6 +15,12 @@ from .strategy import evaluate, evaluate_balanced_candidate, microseconds_to_tim
 TW = ZoneInfo("Asia/Taipei")
 DAILY_URL = "https://lishengchen01.github.io/ai-daytrade/quotes.json"
 REQUIRED = ("date", "symbol")
+OWNER_NOTIFICATION_MAX_PRICE_TWD = 100
+
+
+def owner_notification_price_ok(price):
+    """Latest verified per-share TWD price; missing or invalid fails closed."""
+    return _finite(price) and price <= OWNER_NOTIFICATION_MAX_PRICE_TWD
 
 # User-facing diagnostics ONLY; these are aggregated counts of false boolean
 # gates from the existing evaluate() output. They do not alter decisions.
@@ -418,10 +424,15 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             outcome = (evaluate_balanced_candidate if balanced else evaluate)(symbol, q, bars, p["volume"], context, checked_at)
             directions = {"BALANCED_LONG_PREVIEW": "LONG_CONDITIONS", "BALANCED_SHORT_PREVIEW": "SHORT_CONDITIONS"} if balanced else {"LONG_CONDITIONS": "LONG_CONDITIONS", "SHORT_CONDITIONS": "SHORT_CONDITIONS"}
             if outcome["direction"] in directions:
-                # Deliberately do not export raw market data, prices or candles.
+                # Keep the research result even when too expensive to notify.
+                # Only an in-memory boolean leaves the verified quote; no price.
+                owner_price_ok = owner_notification_price_ok(q.get("closePrice"))
+                if not owner_price_ok:
+                    mark("符合策略但超過個人推播股價上限")
                 results.append({"symbol": symbol, "direction": directions[outcome["direction"]],
                                 "at": checked_at.isoformat(), "reason": "經核實五分鐘K、量能、VWAP、突破回踩及大盤族群",
                                 "checks": outcome["checks"], "sample": False,
+                                "owner_price_ok": owner_price_ok,
                                 **({"strategy_profile": "B"} if balanced else {})})
                 mark("完整多空條件通過")
             else:

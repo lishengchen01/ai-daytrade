@@ -23,7 +23,7 @@ def run_once(config, client=None, now=None, daily=None):
     sent = 0
     for s in signals:
         # An actual signal is valid only if all prerequisite checks passed.
-        if not s["checks"] or not all(s["checks"].values()):
+        if s.get("owner_price_ok") is not True or not s["checks"] or not all(s["checks"].values()):
             continue
         ts = datetime.fromisoformat(s["at"])
         sid = ts.date().isoformat() + ":" + s["symbol"] + ":" + s["direction"]

@@ -11,7 +11,7 @@ from v108.coverage_release import selected_slot
 from v108.signal_bridge import prepare_private_push_payloads, REQUIRED_CHECKS
 from v1071.audit_live import audit_once
 from v1071.scanner import scan_real
-from v109.test_scanner_coverage_candidate import FakeClient, NOW, DAY, DAILY
+from v109.test_scanner_coverage_candidate import AffordableMixin, FakeClient, NOW, DAY, DAILY
 
 
 class CoverageReleaseTests(unittest.TestCase):
@@ -58,14 +58,14 @@ class CoverageReleaseTests(unittest.TestCase):
         self.assertEqual(result["coverage_mode"],"original_5")
 
     def test_candidate_from_audit_through_original_bridge_no_real_send(self):
-        class Mixed(FakeClient):
+        class Mixed(AffordableMixin,FakeClient):
             @property
             def requests_made(self):
                 return len(self.calls)
             def quote(self,s):
                 q=super().quote(s)
                 if s in {str(1000+i) for i in range(5)}:
-                    q["avgPrice"]=107
+                    q["avgPrice"]=107*self.price_factor
                 return q
         c=Mixed()
         def offline_audit(client,now,**kw):

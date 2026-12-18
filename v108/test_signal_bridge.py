@@ -17,6 +17,7 @@ class PushReadinessTests(unittest.TestCase):
             "symbol": "6148",
             "direction": "LONG_CONDITIONS",
             "sample": False,
+            "owner_price_ok": True,
             "at": (self.now - timedelta(seconds=10)).isoformat(),
             "checks": {key: True for key in REQUIRED_CHECKS},
         }

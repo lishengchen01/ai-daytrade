@@ -4,7 +4,7 @@ No real keys, data, Apple network, or orders.
 import unittest,tempfile,json
 from pathlib import Path
 from datetime import timedelta
-from v109.test_scanner_coverage_candidate import FakeClient,NOW,DAILY
+from v109.test_scanner_coverage_candidate import AffordableMixin,FakeClient,NOW,DAILY
 from v1071.audit_live import audit_once
 from v108.m1_runtime import M1Runtime,approved_session,closed_bars
 from v108.signal_bridge import prepare_private_push_payloads
@@ -16,6 +16,9 @@ class Complete(FakeClient):
             p=105.5 if self.direction==1 else 94.5
             r["data"].append(dict(date=NOW.replace(hour=9,minute=i).isoformat(),open=p,high=p+.1,low=p-.1,close=p,volume=100))
         return r
+
+class AffordableComplete(AffordableMixin, Complete):
+    pass
 
 class TestRuntime(unittest.TestCase):
     def make(self,client=None,mode="shadow",profile="B"):
@@ -35,7 +38,7 @@ class TestRuntime(unittest.TestCase):
             o=self.r.tick();self.assertEqual(o["status"],"m1_shadow_completed")
             self.assertEqual(o["qualified_count"],5);self.assertEqual(self.sent,[])
             self.assertEqual(self.r.tick()["status"],"already_evaluated")
-            self.make(Complete(direction=d),"private-alerts");self.advance(60)
+            self.make(AffordableComplete(direction=d),"private-alerts");self.advance(60)
             o=self.r.tick();self.assertEqual(o["qualified_count"],5)
             self.assertEqual(len(self.sent),5);self.assertTrue(all(p["strategyProfile"]=="B" for p in self.sent))
             self.assertTrue(all(p["direction"]==("LONG_CONDITIONS" if d==1 else "SHORT_CONDITIONS") for p in self.sent))

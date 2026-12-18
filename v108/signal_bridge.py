@@ -35,8 +35,8 @@ def _verified_time(value):
 def prepare_private_push_payloads(signals, *, now=None, allow_balanced=False):
     """Validate a fully verified scan, fail closed, keep data in memory only.
 
-    No raw quotes, candles, prices, API keys or subscription details are
-    copied. The issuedAt timestamp is the actual verified scan timestamp,
+    Require the scanner's strict owner-price flag before sending, and never
+    copy it or raw quotes, candles, prices, API keys or subscription details. The issuedAt timestamp is the actual verified scan timestamp,
     never artificially refreshed to the time of sending.
     """
     now = (now or datetime.now(TW)).astimezone(TW)
@@ -57,6 +57,7 @@ def prepare_private_push_payloads(signals, *, now=None, allow_balanced=False):
             continue
         required = BALANCED_CHECKS if profile == "B" else REQUIRED_CHECKS
         if (signal.get("sample") is not False or
+            signal.get("owner_price_ok") is not True or
             direction not in ALLOWED_DIRECTIONS or
             not isinstance(symbol, str) or
             not re.fullmatch(r"[0-9]{4,6}", symbol) or

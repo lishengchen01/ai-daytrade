@@ -3,7 +3,7 @@ import json, os, tempfile, unittest
 from pathlib import Path
 from datetime import timedelta
 from unittest.mock import patch
-from v109.test_scanner_coverage_candidate import FakeClient, NOW, DAY, DAILY, CFG
+from v109.test_scanner_coverage_candidate import AffordableMixin, FakeClient, NOW, DAY, DAILY, CFG
 from v1071.scanner import scan_real, _candidate_rows
 from v108.signal_bridge import prepare_private_push_payloads, BALANCED_CHECKS
 from v108.coverage_release import selected_balanced_slot
@@ -21,6 +21,9 @@ class Narrow(FakeClient):
             if bar["volume"]==300:bar["volume"]=120
         return out
 
+class AffordableNarrow(AffordableMixin, Narrow):
+    pass
+
 class BalancedReleaseTests(unittest.TestCase):
     def scan(self,c,**kw):
         with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
@@ -28,7 +31,7 @@ class BalancedReleaseTests(unittest.TestCase):
     def test_both_directions_and_bridge_rejects_without_explicit_optin(self):
         for d,expected in ((1,"LONG_CONDITIONS"),(-1,"SHORT_CONDITIONS")):
             self.assertEqual(self.scan(Narrow(direction=d),coverage_slot=0),[])
-            c=Narrow(direction=d)
+            c=AffordableNarrow(direction=d)
             out=self.scan(c,coverage_slot=0,balanced=True)
             self.assertEqual(len(out),5)
             self.assertLessEqual(len(c.calls),45)
@@ -72,7 +75,7 @@ class BalancedReleaseTests(unittest.TestCase):
             self.assertEqual(len(p),5)
             return {"push_ready_count":len(p),"attempted_alerts":0,"notifications_sent":0}
         with patch("v1071.audit_live.scan_real",side_effect=scan),patch("v108.shadow_loop.dispatch_from_private_audit",side_effect=dispatch):
-            out=shadow.scan_summary(Narrow(),now=NOW,audit=audit,clock_source=lambda:NOW,coverage_slot=0,balanced=True)
+            out=shadow.scan_summary(AffordableNarrow(),now=NOW,audit=audit,clock_source=lambda:NOW,coverage_slot=0,balanced=True)
         self.assertEqual(out["coverage_mode"],"balanced_B_trial")
         self.assertEqual(out["push_ready_count"],5)
         self.assertEqual(out["notifications_sent"],0)

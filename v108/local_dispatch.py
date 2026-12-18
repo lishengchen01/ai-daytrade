@@ -155,6 +155,7 @@ def dispatch_from_private_audit(
         "notifications_sent": 0,
         "attempted_alerts": 0,
         "push_skip_expired": 0,
+        "push_skip_owner_price": 0,
         "push_skip_reserved_or_sent": 0,
         "push_stop_authorization": 0,
         "push_stop_after_reservation": 0,
@@ -170,8 +171,13 @@ def dispatch_from_private_audit(
     if not isinstance(audit_result, dict) or audit_result.get("status") != "completed":
         return out
     now = (now or datetime.now(TW)).astimezone(TW)
+    verified = audit_result.get("verified_signals", [])
+    if isinstance(verified, (list, tuple)):
+        out["push_skip_owner_price"] = sum(
+            isinstance(s, dict) and s.get("owner_price_ok") is not True for s in verified
+        )
     prepared = prepare_private_push_payloads(
-        audit_result.get("verified_signals", []), now=now, allow_balanced=allow_balanced
+        verified, now=now, allow_balanced=allow_balanced
     )
     out["push_ready_count"] = len(prepared)
     cfg = _config(config_path)

@@ -1,0 +1,12 @@
+# Owner notification price limit — candidate only (2026-12-18)
+
+Requested behavior: formal private long and short strategy notifications are limited to verified latest per-share TWD prices of 100 or less, inclusive. This is a personal notification constraint, not an entry strategy, account buying-power verification, or a claim about execution prices.
+
+- The existing scanner evaluates the same strategy universe and produces the same research qualification results. It derives only an in-memory boolean from the already-validated equity closePrice; no raw prices, symbols beyond the original permitted signal metadata, new API requests, credentials, or price history are added.
+- The private bridge requires the boolean to be exactly true before deduplication, reservation or delivery. Both A and B strategy profiles and both directions are covered. Missing, invalid and greater-than-100 prices are not eligible. The legacy scan loop also rejects missing/false flags; its existing backend owner-device authorization remains unchanged.
+- Private dispatch records an aggregate number of price-blocked candidates, not their prices. Original strategy, freshness, single-device authorization, same-day directional dedup, rate limits, and no-order policy are unchanged.
+- The cap is based on the latest validated quote at signal evaluation, not a guarantee that quotes cannot change between evaluation, push delivery, and trading. High-priced research results remain in the existing bounded research scan; affordable scan coverage is not guaranteed and no extra API budget is used.
+
+Lineage: candidate/combined-runtime-20261208 pinned commit d0c39d40e7302f9abdecbdb50bee76e96b7a1ae1 (V1.09.0-shadow). Do not merge this branch to public main or overwrite a live installation. The separate live-handoff and research de-overlap candidates remain independent. Confirm the actual scheduled task source hashes after the session and integrate only compatible changes into a backed-up scanner update. Do not edit the private push-service task, device pairing, or permissions just to install this limit.
+
+Offline checks: 69 selected tests passed on the build environment using synthetic quotes and stubbed delivery; Flask-dependent tests could not be run locally because Flask is unavailable. CI suite includes the new owner price regression, bridge, coverage and balanced release tests. No market requests, real Apple push, Windows install, or real trades were performed. End-to-end live acceptance is still required after installation.

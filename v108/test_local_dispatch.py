@@ -31,6 +31,7 @@ class PrivateDispatchTests(unittest.TestCase):
         self.signal = {
             "symbol": "6148", "direction": "LONG_CONDITIONS",
             "sample": False,
+            "owner_price_ok": True,
             "at": (self.now - timedelta(seconds=20)).isoformat(),
             "checks": {name: True for name in REQUIRED_CHECKS},
         }

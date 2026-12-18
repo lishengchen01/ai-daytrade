@@ -55,6 +55,22 @@ class FakeClient:
                              open=o,high=h,low=l,close=c,volume=100))
         return dict(symbol=s,date=DAY,timeframe="1",data=rows)
 
+
+class AffordableMixin:
+    """Scale synthetic quote/bar price levels without changing strategy geometry."""
+    price_factor = .8
+    def quote(self, s):
+        q = super().quote(s)
+        for field in ("previousClose", "closePrice", "avgPrice"):
+            q[field] *= self.price_factor
+        return q
+    def minute_candles(self, s):
+        data = super().minute_candles(s)
+        for row in data["data"]:
+            for field in ("open", "high", "low", "close"):
+                row[field] *= self.price_factor
+        return data
+
 class ExpandedCoverageTests(unittest.TestCase):
     def scan(self,client,**kwargs):
         with patch.dict(os.environ,{"FUGLE_PRIVATE_USE_CONFIRMED":"YES"}):
