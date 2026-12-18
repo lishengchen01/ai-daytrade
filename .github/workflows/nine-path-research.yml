@@ -2,6 +2,10 @@ name: Nine-path robustness research
 on:
   pull_request:
     paths:
+      - 'v109/point_in_time_regime.py'
+      - 'v109/private_history_r03.py'
+      - 'v109/test_point_in_time_regime.py'
+      - 'v109/POINT_IN_TIME_REGIME_R03_20261219.md'
       - 'v109/cost_regime_replay.py'
       - 'v109/test_cost_regime_replay.py'
       - 'v109/COST_REGIME_REPLAY_R02_20261219.md'
@@ -37,6 +41,6 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install tzdata
-      - run: python -m unittest v109.test_coverage_strategy_study v109.test_smc_ob_study v109.test_independent_pool_replay v109.test_research_diagnostics v109.test_extended_research v109.test_nine_path_robustness v109.test_context_controls_20261215 v109.test_market_heat_flow v109.test_strategy_deoverlap v109.test_parallel_missed_opportunity v109.test_combined_runtime v109.test_attack_defense_replay v109.test_cost_regime_replay -v
+      - run: python -m unittest v109.test_coverage_strategy_study v109.test_smc_ob_study v109.test_independent_pool_replay v109.test_research_diagnostics v109.test_extended_research v109.test_nine_path_robustness v109.test_context_controls_20261215 v109.test_market_heat_flow v109.test_strategy_deoverlap v109.test_parallel_missed_opportunity v109.test_combined_runtime v109.test_attack_defense_replay v109.test_cost_regime_replay v109.test_point_in_time_regime -v
 
 
