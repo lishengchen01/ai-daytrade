@@ -32,7 +32,7 @@ test('active cards show verified fields, direction color, public name, expiry an
  const code=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
  let now=Date.parse('2026-12-10T01:13:00Z');class FixedDate extends Date{static now(){return now}}
  function node(){return {hidden:false,children:[],_text:'',className:'',get textContent(){return this._text+this.children.map(c=>c.textContent).join(' ')},set textContent(v){this._text=v;this.children=[]},append(...c){this.children.push(...c)},addEventListener(k,f){this[k]=f}}}
- const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button','notice-active','notice-detail','notice-permission','notice-worker','notice-refresh','notice-click','foreground-notice','foreground-notice-text','foreground-notice-open'])nodes[id]=node();
+ const nodes={};for(const id of ['page-history','live-notification-output','page-history-button','history-refresh','page-home-button','page-etf-button','notice-active','notice-detail','notice-permission','notice-worker','notice-refresh','notice-click','foreground-notice','foreground-notice-text','foreground-notice-open','foreground-notice-meta','home-signal-status'])nodes[id]=node();
  nodes['page-history'].hidden=true;nodes['foreground-notice'].hidden=true;
  const handlers={},queries=[],worker={postMessage(v){queries.push(v)}},sw={controller:worker,addEventListener(k,f){handlers[k]=f}};
  const doc={hidden:false,getElementById:id=>nodes[id],createElement:node,addEventListener(k,f){handlers[k]=f}};
@@ -72,12 +72,12 @@ test('active cards show verified fields, direction color, public name, expiry an
  // A push arriving while the owner is using another foreground tab remains readable.
  now-=89000;nodes['page-history'].hidden=true;nodes['page-home-button'].click();
  send([row]);assert.doesNotMatch(out.textContent,/9999/);
- assert.equal(nodes['foreground-notice'].hidden,false);assert.match(nodes['foreground-notice-text'].textContent,/9999 公開名稱｜做空候選｜B級平衡版/);
- nodes['foreground-notice-open'].click();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');
+ assert.equal(nodes['foreground-notice'].hidden,false);assert.match(nodes['foreground-notice-text'].textContent,/9999 公開名稱｜做空候選｜B級平衡版/);assert.match(nodes['foreground-notice-meta'].textContent,/剩餘 89 秒/);assert.equal(nodes['home-signal-status'].textContent,'目前有效候選 1 筆');
+ nodes['foreground-notice-open'].click();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');assert.equal(nodes['foreground-notice-meta'].textContent,'');
  send([]);assert.match(out.textContent,/9999｜做空候選/);
  // Tab switching does not extend original issuance expiry.
  nodes['page-history'].hidden=true;nodes['page-etf-button'].click();
- now+=89000;expiry();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');
+ now+=89000;expiry();assert.equal(nodes['foreground-notice'].hidden,true);assert.equal(nodes['foreground-notice-text'].textContent,'');assert.equal(nodes['foreground-notice-meta'].textContent,'');assert.equal(nodes['home-signal-status'].textContent,'目前無可讀取的有效通知');
  nodes['page-history'].hidden=false;nodes['page-history-button'].click();
  send([]);assert.doesNotMatch(out.textContent,/9999/);
  // Background transition still clears all volatile details.
@@ -130,4 +130,16 @@ test('OS click text preview is separate from valid cards, bounded and cleared on
  assert.equal(get('notice-click-preview').hidden,true);assert.equal(get('notice-click-preview').textContent,'');
  send({...p,until:clock+1000});assert.equal(get('notice-click-preview').hidden,false);
  doc.hidden=true;listeners.visibilitychange();assert.equal(get('notice-click-preview').hidden,true);
+});
+
+
+test('new attack-defense panel explicitly uses unavailable plan values, never fabricated prices',()=>{
+ const plan=html.split('id="plan-preview"')[1].split('</section>')[0];
+ assert.match(plan,/計畫尚未接通/);assert.match(plan,/未取得已驗證計畫/);
+ for(const label of ['第二停利','第一停利','追價上限','觸發價','停損 / 失效價','即時價格','淨風險報酬比','核准交易張數','含成本風險估算'])assert.ok(plan.includes(label));
+ assert.equal([...plan.matchAll(/<dd(?: class="[^"]+")?>—<\/dd>/g)].length,5);
+ assert.doesNotMatch(plan,/46\.15|47\.75|49\.00/);assert.match(plan,/突破及回測/);assert.match(plan,/待接通/);
+ const script=html.match(/<script id="live-notification-script">([\s\S]*?)<\/script>/)[1];
+ assert.doesNotMatch(script,/plan-ladder|plan-preview|localStorage|sessionStorage|indexedDB/);
+ assert.match(html,/每股 100 元（含）/);assert.match(html,/本頁不顯示私人掃描器是否正在運作/);
 });
