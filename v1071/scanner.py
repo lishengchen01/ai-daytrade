@@ -172,7 +172,7 @@ class _CoverageBudget:
         return self._call("minute_candles", *args, **kwargs)
 
 
-def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False):
+def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False, owner_price_priority=False):
     if balanced is not False and (balanced is not True or coverage_slot is None):
         raise ValueError('balanced requires bounded coverage')
     rows = [r for r in daily["rows"] if isinstance(r, dict) and
@@ -196,8 +196,17 @@ def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False):
     eligible = [r for r in prev if isinstance(r.get("change"), (float, int)) and
                 not isinstance(r["change"], bool) and 2 <= abs(r["change"]) <= 4 and
                 r["volume"] >= 500]
+    def prioritize(rows):
+        # Prior close orders candidates only; it never proves current eligibility.
+        # Keep unknown/high-priced rows available. No extra quote requests.
+        if owner_price_priority is not True:
+            return rows
+        return sorted(rows, key=lambda r: (
+            0 if owner_notification_price_ok(r.get("close")) else
+            2 if _finite(r.get("close")) else 1))
     ranked = sorted(eligible, key=lambda r: -r["volume"])
     if coverage_slot is None:
+        ranked = prioritize(ranked)
         return ranked[:5], prev
     # Candidate mode only: preserve all original top five, add at most two
     # rotating entries within the unchanged initial selection filters.
@@ -212,6 +221,7 @@ def _candidate_rows(daily, today, *, coverage_slot=None, balanced=False):
         original = ranked[:5]
         seen = {r['symbol'] for r in original}
         ranked = original + [r for r in wide if r['symbol'] not in seen]
+    ranked = prioritize(ranked)
     extras = ranked[5:]
     if not extras:
         return ranked[:5], prev
@@ -278,7 +288,7 @@ def _sector_direction(client, ticker, prev, now, diagnostics=None, clock=None, *
     return 0
 
 
-def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False, m1_research=False):
+def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock=None, *, coverage_slot=None, balanced=False, m1_research=False, owner_price_priority=False):
     """Return only research judgments, with optional aggregate rejection counts.
 
     Diagnostics are anonymized counts by gate, not raw quote or per-stock data.
@@ -304,13 +314,15 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
     if coverage_slot is not None:
         client = _CoverageBudget(client)
     daily = daily if daily is not None else (_get_daily_candidate() if coverage_slot is not None else _get_daily())
-    picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot, balanced=balanced)
+    picks, prev = _candidate_rows(daily, now.date().isoformat(), coverage_slot=coverage_slot, balanced=balanced, owner_price_priority=owner_price_priority)
     if coverage_slot is not None:
         client.capture_daily(daily,picks)
     if not picks:
         mark("盤後候選缺失或過期")
         return [], "前交易日公開盤後初篩資料缺失或逾期"
     mark("盤後初篩候選數", len(picks))
+    if owner_price_priority is True:
+        mark("預算內昨收候選數", sum(owner_notification_price_ok(p.get("close")) for p in picks))
     today = now.date().isoformat()
     index = _index_symbol(client, config, today)
     mquote = client.quote(index)
@@ -325,7 +337,8 @@ def scan_real(config, client=None, now=None, daily=None, diagnostics=None, clock
             # qualified original candidate (or a first qualifying extra).
             # The 60s start guard is not a hard network deadline.
             extra_now = check_clock().astimezone(TW)
-            if results:
+            if (any(s.get("owner_price_ok") is True for s in results)
+                    if owner_price_priority is True else bool(results)):
                 mark("覆蓋研究優先保留已有訊號")
                 break
             if (extra_now < now or extra_now - now > timedelta(seconds=60)

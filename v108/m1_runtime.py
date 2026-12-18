@@ -98,7 +98,7 @@ class M1Runtime:
         def state(status,r=None,q=0,diag=None,push=None):
             if r and r.slot.date().isoformat()==EARLY_DAY and status not in ("m1_early_observation","completed"):
                 self.early_clean=0;self.early_last=None
-            return {"version":"V1.09.0-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
+            return {"version":"V1.09.1-shadow","checked_at":self.wall().astimezone(TW).isoformat(),
                     "status":status,"coverage_mode":"m1_trial",
                     "scan_slot":(r.slot if r else minute(now)).isoformat(),
                     "qualified_count":q,"requests":r.requests if r else 0,
@@ -128,7 +128,7 @@ class M1Runtime:
                 # each closed minute. No broadened profile or grade mapping.
                 index=(slot.hour*60+slot.minute-547)//5
                 result=self.audit(r,now=now,coverage_slot=index,balanced=g[1]=="B",clock=self.wall,
-                                  m1_research=g[2]=="shadow")
+                                  m1_research=g[2]=="shadow", owner_price_priority=g[2]=="private-alerts")
             except Exception:
                 return state("blocked_or_error",r)
             if r.blocked or not r.within() or self.grant(self.wall())!=g:
@@ -160,16 +160,20 @@ class M1Runtime:
             push=self.dispatch(result,now=self.wall(),allow_balanced=g[1]=="B",release_guard=release_guard)
             # Optional observations run only AFTER normal dispatch; a failed ETF
             # request cannot cancel an already completed primary scan.
-            from v109.independent_live_observation import observe
-            try:
-                independent=observe(r,g)
-            except Exception:
-                independent={"independent_internal_error":1}
+            # Give the already-approved ETF observation its existing opportunity
+            # before expanding optional stock research. Neither can block dispatch.
             from v109.etf_live_observation import observe_round
             try:
                 etf=observe_round(r,g)
             except Exception:
                 etf={"etf_observation_internal_error":1}
+            from v109.independent_live_observation import observe
+            try:
+                # No expanded research after a paced or heavy round.
+                cap=3 if r.requests<=29 and r.waited==0 and not r.blocked else 1
+                independent=observe(r,g,max_observations=cap)
+            except Exception:
+                independent={"independent_internal_error":1}
             return state("completed",r,len(verified),diag,{**push,**independent,**etf})
         finally:
             self.lock.release()
