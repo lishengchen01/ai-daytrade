@@ -36,7 +36,9 @@ def pool(daily,slot,exclude=()):
     if len({r["symbol"] for r in rows})!=len(rows):return ()
     return tuple(r["symbol"] for r in sorted(rows,key=lambda r:(-r["volume"],r["symbol"])) if r["symbol"] not in exclude)[:120]
 
-def observe(r,grant,authorize=authorized):
+def observe(r,grant,authorize=authorized,*,max_observations=1):
+    if type(max_observations) is not int or not 1<=max_observations<=3:
+        raise ValueError('bounded observation cap')
     out={"independent_enabled":False,"independent_pool_size":len(r.independent_pool),
          "independent_calls":0,"independent_valid":0,"independent_invalid":0,
          "independent_skipped":0,"independent_path_evaluations":0,
@@ -45,34 +47,44 @@ def observe(r,grant,authorize=authorized):
     out["independent_enabled"]=True
     if not r.independent_pool:return out
     from v108.m1_runtime import LIMIT,WINDOW,DEADLINE,Blocked
-    t=r.o.clock();windows=[r.o.times]
-    native=getattr(r.o.client,"_request_times",None)
-    if native is not None:windows.append(native)
-    if (r.blocked or not r.within() or r.requests>=LIMIT-8
-        or any(sum(t-x<WINDOW for x in w)>=LIMIT-8 for w in windows)
-        or min(DEADLINE-(t-r.began),60-(r.o.wall()-r.slot).total_seconds())<12):
-        out["independent_skipped"]=1;return out
-    try:r.o.settings()
-    except Exception:
-        out["independent_skipped"]=1;return out
-    if not authorize(r.o.wall()) or r.o.grant(r.o.wall())!=grant:
-        out["independent_skipped"]=1;return out
-    # Progress across attempted observation slots; do not repeat fixed five.
-    i=r.o.independent_cursor % len(r.independent_pool)
-    symbol=r.independent_pool[i];r.o.independent_cursor+=1
-    before=r.requests
-    try:
-        p=r._call("minute_candles",symbol)
-        result=research(p,symbol,r.slot)
-        out["independent_valid"]=int(bool(result["available"]))
-        out["independent_unavailable"]=int(not result["available"])
-        out["independent_path_evaluations"]=len(result["available"])
-        for name in result["available"]:out["independent_evaluated_"+name]=1
-        for side,names in result["hypotheses"]:
-            for name in names:out["independent_hit_"+name]=1
-        out["independent_candidates"]=int(bool(result["hypotheses"]))
-        out["independent_conflicts"]=int(len(result["hypotheses"])>1)
-    except (Blocked,ValueError,TypeError,KeyError,AttributeError,OverflowError):
-        out["independent_invalid"]=1
-    finally:out["independent_calls"]=r.requests-before
+    # Optional work never waits for capacity: recheck before each request,
+    # retaining the existing eight-request reserve and deadline margin.
+    for _ in range(min(max_observations,len(r.independent_pool))):
+        t=r.o.clock();windows=[r.o.times]
+        native=getattr(r.o.client,"_request_times",None)
+        if native is not None:windows.append(native)
+        if (r.blocked or not r.within() or r.requests>=LIMIT-8
+            or any(sum(t-x<WINDOW for x in w)>=LIMIT-8 for w in windows)
+            or min(DEADLINE-(t-r.began),60-(r.o.wall()-r.slot).total_seconds())<12):
+            if not out["independent_calls"]:out["independent_skipped"]=1
+            break
+        try:r.o.settings()
+        except Exception:
+            if not out["independent_calls"]:out["independent_skipped"]=1
+            break
+        if not authorize(r.o.wall()) or r.o.grant(r.o.wall())!=grant:
+            if not out["independent_calls"]:out["independent_skipped"]=1
+            break
+        i=r.o.independent_cursor % len(r.independent_pool)
+        symbol=r.independent_pool[i];r.o.independent_cursor+=1
+        before=r.requests
+        try:
+            p=r._call("minute_candles",symbol)
+            result=research(p,symbol,r.slot)
+            out["independent_valid"]+=int(bool(result["available"]))
+            out["independent_unavailable"]+=int(not result["available"])
+            out["independent_path_evaluations"]+=len(result["available"])
+            for name in result["available"]:
+                k="independent_evaluated_"+name;out[k]=out.get(k,0)+1
+            for side,names in result["hypotheses"]:
+                for name in names:
+                    k="independent_hit_"+name;out[k]=out.get(k,0)+1
+            out["independent_candidates"]+=int(bool(result["hypotheses"]))
+            out["independent_conflicts"]+=int(len(result["hypotheses"])>1)
+        except Blocked:
+            out["independent_invalid"]+=1
+            break
+        except (ValueError,TypeError,KeyError,AttributeError,OverflowError):
+            out["independent_invalid"]+=1
+        finally:out["independent_calls"]+=r.requests-before
     return out

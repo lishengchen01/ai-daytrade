@@ -162,7 +162,7 @@ class M1Runtime:
             # request cannot cancel an already completed primary scan.
             from v109.independent_live_observation import observe
             try:
-                independent=observe(r,g)
+                independent=observe(r,g,max_observations=3)
             except Exception:
                 independent={"independent_internal_error":1}
             from v109.etf_live_observation import observe_round
@@ -274,3 +274,4 @@ class Round:
         except (ValueError,TypeError,KeyError,AttributeError):
             self.invalid_bars+=1
             return {"symbol":s,"date":self.slot.date().isoformat(),"timeframe":"1","data":[]}
+
