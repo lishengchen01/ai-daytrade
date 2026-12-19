@@ -2,6 +2,10 @@
 from datetime import date,datetime,time,timedelta
 from dataclasses import replace
 import unittest
+from unittest.mock import patch
+from contextlib import redirect_stdout
+from io import StringIO
+import json
 
 from v109.attack_defense_replay import Bar,Session,Rules,TW
 from v109.point_in_time_regime import InputDay,Eligibility
@@ -140,6 +144,36 @@ class R04(unittest.TestCase):
         p=Position(25,1,50,49,52,51,1,1,1000,1000)
         b=bar(259,50.1)
         self.assertEqual(advance(p,b,(b,)*260,"confirm_fixed",R,1)[0][2],"time")
+    def test_private_runner_blocks_without_explicit_authorization(self):
+        from v109.private_history_r04 import main
+        output=StringIO()
+        with patch("sys.argv",["r04","--manifest","not_read.csv"]),redirect_stdout(output):
+            self.assertEqual(main(),2)
+        self.assertEqual(json.loads(output.getvalue())["stage"],"preflight")
+    def test_private_runner_quality_only_retains_no_raw_rows(self):
+        from types import SimpleNamespace,ModuleType
+        from contextlib import nullcontext
+        import sys
+        from v109.private_history_r04 import main
+        e=scenario().eligibility
+        q={"complete_coverage":True,"usable_symbol_days":1,"raw_saved":False}
+        modules={}
+        for name in ("v108","v108.shadow_loop","v108.key_store","v1071","v1071.fugle"):
+            modules[name]=ModuleType(name)
+        modules["v108.shadow_loop"]._WindowsSingleton=lambda:nullcontext()
+        modules["v108.shadow_loop"].read_settings=lambda:None
+        modules["v108.key_store"].load_key=lambda:"mock_key_not_real"
+        modules["v1071.fugle"].FugleClient=lambda **_:object()
+        out=StringIO()
+        with patch.dict(sys.modules,modules),patch("sys.platform","win32"),patch("sys.argv",[
+            "r04","--manifest","mock.csv","--quality-only","--confirm-authorized-point-in-time",
+            "--confirm-all-other-api-clients-stopped"]),patch("v109.private_history_r04.off_hours",return_value=True),patch(
+            "v109.private_history_r04.read_manifest",return_value={(e.symbol,e.day):e}),patch(
+            "v109.private_history_r04.clock.sleep"),patch("v109.private_history_r04.retrieve",return_value=([scenario()],q)),redirect_stdout(out):
+            self.assertEqual(main(),0)
+        result=json.loads(out.getvalue())
+        self.assertEqual(result["status"],"QUALITY_ONLY");self.assertEqual(result["coverage"],q)
+        self.assertNotIn("mock_key",out.getvalue());self.assertNotIn(e.symbol,out.getvalue())
     def test_real_report_blocks_missing_or_tiny_sample(self):
         self.assertEqual(report([],R,C,{"complete_coverage":False},20,20)["status"],"BLOCKED_INCOMPLETE_COVERAGE")
         z=report([scenario()],R,C,{"complete_coverage":True},20,20)
