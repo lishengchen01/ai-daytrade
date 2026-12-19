@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'v109/continuation_capital_r04.py'
+      - 'v109/private_history_r04.py'
       - 'v109/test_continuation_capital_r04.py'
       - 'v109/CONTINUATION_CAPITAL_R04_20261219.md'
       - 'v109/point_in_time_regime.py'
