@@ -6,7 +6,7 @@ from collections import Counter
 from dataclasses import asdict, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
-import argparse, hashlib, json, sys, time, urllib.request, urllib.parse, urllib.error
+import argparse, hashlib, json, os, subprocess, sys, time, urllib.request, urllib.parse, urllib.error
 from v109 import r09_history_depth as h
 from v109 import r05_quality_probe as q
 from v109 import r08_attribution as a
@@ -21,7 +21,7 @@ LABELS=("discovery","holdout","final")
 # Scenario only, not owner's actual fee rate, capital or risk authorization.
 RULES=Rules(.02,2.,14,.5,30,35.,35.)
 CAP=r.Capital(200000.,200000.,2000.,2)
-POLICY="R10/memory-only-retrospective-eligibility-v1"
+POLICY="R10/memory-only-retrospective-eligibility-v2"
 SAFE={"policy":POLICY,"deploy_allowed":False,"raw_saved":False,"order_placed":False,
       "push_sent":False,"costs_confirmed":False,"preopen_eligibility_verified":False,
       "broker_account_eligibility_verified":False,"actual_fill_model":False}
@@ -34,6 +34,8 @@ def plan():
             "capital_scenario":asdict(CAP),"price_limit":100,"fixed_target_r":2,
             "descriptive_fixed_target_r":1,"max_fugle_requests":12,
             "max_public_requests":60,"final_requires_both_screen_blocks_pass":True,
+            "public_transport":"WINDOWS_SYSTEM_CURL_SCHANNEL_VERIFIED_HTTPS",
+            "private_transport":"UNCHANGED_STRICT_PYTHON_HTTPS",
             "sample_is_marketwide":False}
 
 def get_json(url, headers):
@@ -47,10 +49,37 @@ def get_json(url, headers):
     except urllib.error.HTTPError as exc:
         raise q.Blocked("HTTP_"+str(exc.code)) from None
 
-def daily_report(day):
+def public_curl(day, *, runner=subprocess.run, platform=sys.platform):
+    """Public TWSE only. Use the Windows OS trust store/Schannel without
+    weakening verification. Never accept an arbitrary URL/header/key.
+    No config files, proxy, redirect following, or auto retry.
+    """
     if day not in h.DAYS:raise q.Blocked("UNPLANNED_DATE")
+    if platform!="win32":raise q.Blocked("TWSE_WINDOWS_SCHANNEL_REQUIRED")
+    curl=str(Path(os.environ.get("SystemRoot",r"C:\Windows"))/"System32"/"curl.exe")
     url=TWSE+"?"+urllib.parse.urlencode({"response":"json","date":day.strftime("%Y%m%d"),"selectType":"All"})
-    return get_json(url,{"Accept":"application/json","User-Agent":"Daytrade-R10 personal research"})
+    try:
+        version=runner([curl,"-q","--version"],capture_output=True,timeout=8,check=False)
+        # Verify actual TLS backend before ANY public HTTP request.
+        header=version.stdout.splitlines()[:1]
+        if version.returncode or not header or b"Schannel" not in header[0].split():
+            raise q.Blocked("TWSE_SCHANNEL_BACKEND_UNVERIFIED")
+        response=runner([curl,"-q","--fail","--silent","--show-error","--noproxy","*",
+            "--max-time","20","--max-filesize",str(MAX_BYTES),"--proto","=https",
+            "--write-out","\n%{http_code}",url],capture_output=True,timeout=25,check=False)
+    except FileNotFoundError:raise q.Blocked("TWSE_SYSTEM_CURL_NOT_FOUND") from None
+    except subprocess.TimeoutExpired:raise q.Blocked("TWSE_CURL_TIMEOUT") from None
+    except OSError:raise q.Blocked("TWSE_CURL_LAUNCH_FAILED") from None
+    # Do not record stderr/body or follow redirects. Fail on non-200.
+    if response.returncode:raise q.Blocked("TWSE_CURL_EXIT_"+str(response.returncode))
+    body,sep,code=response.stdout.rpartition(b"\n")
+    if not sep or code!=b"200":raise q.Blocked("TWSE_HTTP_NOT_200")
+    if len(body)>MAX_BYTES:raise q.Blocked("TWSE_RESPONSE_TOO_LARGE")
+    try:return json.loads(body)
+    except (ValueError,UnicodeError):raise q.Blocked("TWSE_JSON_INVALID") from None
+
+def daily_report(day):
+    return public_curl(day)
 
 def eligibility_report(payload,day):
     """The dated retrospective official table is not proof of what was known
@@ -262,7 +291,7 @@ def main(argv=None):
         if sys.platform!="win32":out.update(status="BLOCKED",reason="WINDOWS_REQUIRED")
         elif not h.allowed_window(datetime.now(TW)):out.update(status="BLOCKED",reason="OUTSIDE_WINDOW")
         else:
-            print("R10 expects up to 60 public TWSE reports and up to 12 authenticated Fugle range requests.")
+            print("R10.1: Windows verified Schannel HTTPS for TWSE only; up to 60 public reports and 12 Fugle requests.")
             print("Confirm provider permits personal historical replay, other API clients idle, temporary off-hours pause.")
             print("200000 NTD research-only capital, 35 bps each side illustrative costs; NOT actual account fees.")
             print("No raw storage / order / push. Keep this window open; final data only after screening passes.")
@@ -273,7 +302,7 @@ def main(argv=None):
     print(json.dumps(out,ensure_ascii=True,allow_nan=False))
     if args.run and out["public_requests"]:
         try:
-            dest=Path.cwd()/("Daytrade_R10_Result_"+datetime.now(TW).strftime("%Y%m%d_%H%M%S")+".json")
+            dest=Path.cwd()/("Daytrade_R101_Result_"+datetime.now(TW).strftime("%Y%m%d_%H%M%S")+".json")
             with dest.open("x",encoding="utf-8") as f:json.dump(out,f,ensure_ascii=False,allow_nan=False,indent=2)
             print("Aggregate report:",dest.name)
         except OSError:print("Aggregate report not saved; use console output.")
