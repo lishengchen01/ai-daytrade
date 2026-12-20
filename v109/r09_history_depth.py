@@ -3,6 +3,7 @@ probe. Local owner-only, at most two authorized requests outside pilot/sample
 dates. No raw prices, performance evaluation, push, orders or deployment.
 """
 from datetime import date, datetime, time as local_time, timedelta
+from contextlib import contextmanager, ExitStack
 from pathlib import Path
 import argparse
 import hashlib
@@ -24,7 +25,7 @@ OLD = date(2026,7,1)
 ANCHOR = date(2026,12,11)
 SYMBOL = "1101"
 TASK = "AI-Daytrade-V108-Shadow"
-SAFE = {"policy":"R09/history-entitlement-v1","deploy_allowed":False,
+SAFE = {"policy":"R09/history-entitlement-v2","deploy_allowed":False,
         "strategy_evaluated":False,"raw_saved":False,"order_placed":False,
         "push_sent":False,"old_date_access_verified":False}
 
@@ -60,7 +61,8 @@ def fetch(day,key):
         raise q.Blocked("HTTP_"+str(exc.code)) from None
 
 def probe(confirmed, *, now=lambda:datetime.now(TW), guard=q.scanner_guard,
-          present=q.secret_present, key_reader=q.read_key, request=fetch, sleep=time.sleep):
+          present=q.secret_present, key_reader=q.read_key, request=fetch, sleep=time.sleep,
+          pre_request=lambda:None):
     out={**SAFE,"status":"BLOCKED","requests_attempted":0,"results":{},
          "planned_old_date":OLD.isoformat(),"planned_recent_control_date":ANCHOR.isoformat(),
          "official_date_count":len(DAYS),"expected_minutes_per_stock_day":N}
@@ -76,6 +78,7 @@ def probe(confirmed, *, now=lambda:datetime.now(TW), guard=q.scanner_guard,
             for i,(label,day) in enumerate((("old",OLD),("recent",ANCHOR))):
                 if i:sleep(2.1)
                 if not allowed_window(now()):raise q.Blocked("OUTSIDE_ALLOWED_WINDOW")
+                pre_request()
                 out["requests_attempted"]+=1
                 try:
                     raw=request(day,key)
@@ -93,7 +96,8 @@ def probe(confirmed, *, now=lambda:datetime.now(TW), guard=q.scanner_guard,
             del key
     except q.Blocked as exc:
         valid={"SCANNER_BUSY","SCANNER_GUARD_UNAVAILABLE","WINDOWS_REQUIRED","LOCAL_KEY_UNAVAILABLE","LOCAL_KEY_INVALID",
-               "OUTSIDE_ALLOWED_WINDOW","RESPONSE_TOO_LARGE","REDIRECT_STOPPED","UNPLANNED_REQUEST"}
+               "OUTSIDE_ALLOWED_WINDOW","RESPONSE_TOO_LARGE","REDIRECT_STOPPED","UNPLANNED_REQUEST",
+               "SCANNER_LOCK_TIMEOUT","SCANNER_TASK_NOT_READY","SCANNER_STATE_CHECK_FAILED"}
         reason=str(exc)
         out["reason"]=reason if reason in valid or (reason.startswith("HTTP_") and reason[5:].isdigit()) else "PROBE_BLOCKED"
         return out
@@ -141,8 +145,43 @@ def restore(after, *, task=ps, beat=heartbeat, sleep=time.sleep):
         return "RESTORE_NOT_VERIFIED"
     except Exception:return "RESTORE_NOT_VERIFIED"
 
+def require_stopped(task):
+    # Task Scheduler Ready is necessary but is not sufficient to prove the
+    # Python process released its named singleton. A changed task state
+    # aborts; never disable triggers or terminate a process.
+    try:
+        state=task("state")
+    except Exception:
+        raise q.Blocked("SCANNER_STATE_CHECK_FAILED") from None
+    if state!="Ready":
+        raise q.Blocked("SCANNER_TASK_NOT_READY")
+
+@contextmanager
+def wait_for_scanner_guard(*, task=ps, guard=q.scanner_guard,
+                           now=lambda:datetime.now(TW), sleep=time.sleep,
+                           monotonic=time.monotonic, max_wait=45.):
+    deadline=monotonic()+max_wait
+    # An attempt limit also bounds waits if clock or test sleep is abnormal.
+    for attempt in range(16):
+        if not allowed_window(now()):raise q.Blocked("OUTSIDE_ALLOWED_WINDOW")
+        require_stopped(task)
+        with ExitStack() as stack:
+            try:
+                stack.enter_context(guard())
+            except q.Blocked as exc:
+                if str(exc)!="SCANNER_BUSY":raise
+            else:
+                # Lock is held by this probe until all requests finish.
+                require_stopped(task)
+                yield
+                return
+        remaining=deadline-monotonic()
+        if attempt==15 or remaining<=0:break
+        sleep(min(3.,remaining))
+    raise q.Blocked("SCANNER_LOCK_TIMEOUT")
+
 def pause_and_probe(confirmed, *, now=lambda:datetime.now(TW), task=ps,
-                    run=probe, beat=heartbeat, sleep=time.sleep):
+                    run=None, beat=heartbeat, sleep=time.sleep):
     """Only the previously confirmed running V1.09.1 task. Always restore.
     Force-closing Python can defeat finally; never run during market hours."""
     out={**SAFE,"status":"BLOCKED","requests_attempted":0,"scanner_restore":"NOT_TOUCHED"}
@@ -159,7 +198,12 @@ def pause_and_probe(confirmed, *, now=lambda:datetime.now(TW), task=ps,
             if task("state")=="Ready":break
             sleep(2)
         else:raise q.Blocked("STOP_NOT_VERIFIED")
-        out=run(True)
+        if run is None:
+            out=probe(True,now=now,sleep=sleep,
+                      guard=lambda:wait_for_scanner_guard(task=task,now=now,sleep=sleep),
+                      pre_request=lambda:require_stopped(task))
+        else:
+            out=run(True)
     except KeyboardInterrupt:
         out={**out,"reason":"OWNER_INTERRUPTED"}
     except Exception:
@@ -181,7 +225,7 @@ def main(argv=None):
     elif not allowed_window(datetime.now(TW)):
         out={**SAFE,"status":"BLOCKED","reason":"OUTSIDE_ALLOWED_WINDOW","requests_attempted":0}
     else:
-        print("R09: up to two historical requests, temporarily pause and restore V1.09.1. No raw file / order / push.")
+        print("R09 Preflight2: wait for scanner mutex release, then up to two historical requests. No raw file / order / push.")
         print("Confirm your authorized personal research use, other API clients idle, and temporary pause outside market hours.")
         print("Keep this window open until SCANNER restore status is printed.")
         try:confirmed=input("Type PROBE to consent: ").strip()=="PROBE"

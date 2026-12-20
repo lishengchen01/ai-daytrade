@@ -1,6 +1,6 @@
 """Engineering-only fixtures. No price-performance simulation or real API."""
 import unittest
-from contextlib import nullcontext
+from contextlib import nullcontext, contextmanager
 from datetime import datetime,timedelta
 from unittest.mock import Mock
 from v109 import r09_history_depth as r
@@ -85,6 +85,62 @@ class Tests(unittest.TestCase):
         t=Mock()
         v=r.pause_and_probe(False,task=t)
         t.assert_not_called();self.assertEqual(v["scanner_restore"],"NOT_TOUCHED")
+    def test_wait_retries_busy_then_holds_lock(self):
+        attempts=[];held=[];sleeps=[]
+        @contextmanager
+        def guard():
+            attempts.append(1)
+            if len(attempts)<3:raise q.Blocked("SCANNER_BUSY")
+            held.append(True)
+            try:yield
+            finally:held.pop()
+        with r.wait_for_scanner_guard(task=lambda a:"Ready",guard=guard,
+                                      now=lambda:NOW,sleep=sleeps.append,monotonic=lambda:0):
+            self.assertTrue(held)
+        self.assertFalse(held);self.assertEqual(len(attempts),3)
+        self.assertEqual(sleeps,[3.,3.])
+    def test_busy_timeout_no_api(self):
+        f=Mock()
+        @contextmanager
+        def guard():
+            raise q.Blocked("SCANNER_BUSY")
+            yield
+        v=run(f,guard=lambda:r.wait_for_scanner_guard(task=lambda a:"Ready",guard=guard,
+                            now=lambda:NOW,sleep=lambda _:None,monotonic=lambda:0))
+        self.assertEqual(v["reason"],"SCANNER_LOCK_TIMEOUT")
+        f.assert_not_called();self.assertEqual(v["requests_attempted"],0)
+    def test_auto_restart_blocks_before_guard(self):
+        g=Mock()
+        with self.assertRaisesRegex(q.Blocked,"SCANNER_TASK_NOT_READY"):
+            with r.wait_for_scanner_guard(task=lambda a:"Running",guard=g,now=lambda:NOW):
+                self.fail("unexpected guard")
+        g.assert_not_called()
+    def test_auto_restart_during_guard_releases(self):
+        states=iter(["Ready","Running"]);released=[]
+        @contextmanager
+        def guard():
+            try:yield
+            finally:released.append(True)
+        with self.assertRaisesRegex(q.Blocked,"SCANNER_TASK_NOT_READY"):
+            with r.wait_for_scanner_guard(task=lambda a:next(states),guard=guard,now=lambda:NOW):
+                self.fail("unexpected guard")
+        self.assertTrue(released)
+    def test_no_retry_when_error_from_inside_body(self):
+        g=Mock(side_effect=lambda:nullcontext())
+        with self.assertRaisesRegex(q.Blocked,"SCANNER_BUSY"):
+            with r.wait_for_scanner_guard(task=lambda a:"Ready",guard=g,now=lambda:NOW):
+                raise q.Blocked("SCANNER_BUSY")
+        self.assertEqual(g.call_count,1)
+    def test_state_change_during_cooldown_reports_zero_requests(self):
+        f=Mock();v=run(f,pre_request=lambda:r.require_stopped(lambda a:"Running"))
+        self.assertEqual(v["reason"],"SCANNER_TASK_NOT_READY")
+        self.assertEqual(v["requests_attempted"],0);f.assert_not_called()
+    def test_state_change_stops_second_request(self):
+        f=Mock(side_effect=lambda d,k:response(d))
+        checks=iter(["Ready","Running"])
+        v=run(f,pre_request=lambda:r.require_stopped(lambda a:next(checks)))
+        self.assertEqual(v["requests_attempted"],1)
+        self.assertEqual(f.call_count,1);self.assertEqual(v["reason"],"SCANNER_TASK_NOT_READY")
     def test_restore_invalid_version(self):
         v=r.restore(NOW,task=lambda a:"Running",beat=lambda:("V1.09.0-shadow",NOW),sleep=lambda _:None)
         self.assertEqual(v,"RESTORE_NOT_VERIFIED")

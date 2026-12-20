@@ -24,3 +24,9 @@ Windows 單檔交付：Daytrade_R09_Preflight.py。預設無網路只輸出日�
 1. 舊日可讀也僅代表測試日可讀；下一步確認帳戶方案的完整日期範圍、個人回測及本機原始資料保存權利。若不能保存，需另建不落地的本機逐階段處理；不得虛假確認R07 storage attestation。若舊日拒絕且近期可讀，向富果客服 tech.support@fugle.tw 詢問可用方案與費用；不購買、不自行擴權。
 2. 取得事前定義個股池各交易日資格（證交所每日當日沖銷交易標的及歷史暫停先賣後買名單 https://www.twse.com.tw/zh/report-index.html；盤前有效證據、帳戶權限仍需核對），不使用當日實際當沖成交量或今天可當沖股票名單倒填，不選擇事後績效好的股票。以實際佣金、所有適用交易稅、滑價及資金上限凍結 R08 參數；交易額度不得當作實有資本。
 3. 把上列60日曆與授權資料、完整點時名單及成本串入 R08 freeze/screen/final；維持全樣本准入、固定候選及雙倍成本，不因盤外讀取成功就部署。仍缺原始行情與點時資格/成本，尚未執行實證。R08程式不改；正式掃描V1.09.1、APP V1.08.15、100元上限、原風控及配對不變。
+
+## R09.1 實機回報與互斥釋放等待修正
+
+本人第一次實機輸入PROBE：SCANNER_BUSY、requests_attempted=0、RUNNING_VERSION_HEARTBEAT_VERIFIED。後續只讀盤點：AI-Daytrade-V108-Shadow Running；Private-Push、V109-Research Ready；符合start_hidden.py的Python程序只有1個。此結果不支持當時存在重複掃描，但不能證明暫停瞬間的Mutex忙碌原因。原程式將Task Scheduler Ready直接當作可立即嘗試互斥，未容許程序退出的清理時間。
+
+R09.1只修正預檢，不改正式掃描。保留使用者明示同意與單次暫停；等待原Task Ready且互斥鎖自行釋放（最多16次嘗試、約45秒額外等待，查詢本身另計），只對SCANNER_BUSY等待，不略過互斥、不強制殺程序、不修改排程。取得鎖後、每次API前重新檢查原排程仍Ready；若自動重啟或狀態不可讀即停止並恢復；保留60秒冷卻及最高2次API請求。22項本機測試通過（新增7項），沒有實機Windows驗證。新的單檔為Daytrade_R09_Preflight2.py。若仍然SCANNER_LOCK_TIMEOUT或SCANNER_TASK_NOT_READY，停止繼續重試，先另行診斷。舊日行情權限及策略績效仍未驗證，未部署。
