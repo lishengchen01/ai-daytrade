@@ -39,9 +39,9 @@ test('active cards show verified fields, direction color, public name, expiry an
  const button=nodes['page-history-button'];let opened=0,clickHandler;
  button.addEventListener=(k,f)=>{clickHandler=f};
  button.click=()=>{opened++;nodes['page-history'].hidden=false;clickHandler()};
- let expiry,fetches=[],cleared;
+ let expiry,tick,fetches=[],cleared;
  const location={hash:'#notifications',pathname:'/app/',search:''};
- vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},location,history:{replaceState(a,b,c){cleared=c;location.hash=''}},window:{addEventListener(){}},fetch:async(u,o)=>{fetches.push([u,o.credentials]);return {ok:true,json:async()=>({rows:[{symbol:'9999',name:'公開名稱'},{symbol:'8888',name:'另一名稱'}]})}},Date:FixedDate,Intl,setInterval(){},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
+ vm.runInNewContext(code,{document:doc,navigator:{serviceWorker:sw},location,history:{replaceState(a,b,c){cleared=c;location.hash=''}},window:{addEventListener(){}},fetch:async(u,o)=>{fetches.push([u,o.credentials]);return {ok:true,json:async()=>({rows:[{symbol:'9999',name:'公開名稱'},{symbol:'8888',name:'另一名稱'}]})}},Date:FixedDate,Intl,setInterval(f){tick=f},setTimeout(f){expiry=f;return 1},clearTimeout(){}});
  assert.equal(opened,1);assert.equal(cleared,'/app/');
  await new Promise(resolve=>setImmediate(resolve));
  const row={symbol:'9999',direction:'SHORT_CONDITIONS',profile:'B',issued:now-1000};
@@ -51,6 +51,8 @@ test('active cards show verified fields, direction color, public name, expiry an
  assert.equal(nodes["notice-active"].textContent,"1 筆");assert.equal(nodes["notice-detail"].textContent,"可讀取（90秒內）");assert.equal(nodes["notice-worker"].textContent,"本機程式已回應");
  assert.match(out.textContent,/9999 公開名稱/);assert.match(out.textContent,/9999｜做空候選/);
  assert.match(out.textContent,/B級平衡版/);assert.match(out.textContent,/89 秒/);assert.match(out.textContent,/尚未接通/);
+ assert.match(out.textContent,/有效至（台灣時間）/);
+ now+=5000;tick();assert.match(out.textContent,/84 秒/);now-=5000;tick();
  assert.match(out.children[0].children[2].className,/plan-sell/);assert.doesNotMatch(out.textContent,/8888/);
  // Worker restart / empty memory must not erase an already-read valid card.
  handlers.message({source:worker,data:{type:"daytrade-live-result-v1",rows:[row],clickState:"matched",clickedRow:row,clickTicket:17}});assert.match(out.textContent,/最近點擊已核對/);assert.match(nodes["notice-click"].textContent,/已核對/);assert.equal(queries.at(-1).type,"daytrade-live-ack-v1");assert.equal(queries.at(-1).ticket,17);
@@ -135,7 +137,7 @@ test('OS click text preview is separate from valid cards, bounded and cleared on
 
 test('new attack-defense panel explicitly uses unavailable plan values, never fabricated prices',()=>{
  const plan=html.split('id="plan-preview"')[1].split('</section>')[0];
- assert.match(plan,/計畫尚未接通/);assert.match(plan,/未取得已驗證計畫/);
+ assert.ok(plan.includes('<details class="plan-reference"><summary>展開攻防欄位（待接通）</summary>'));assert.match(plan,/計畫尚未接通/);assert.match(plan,/未取得已驗證計畫/);
  for(const label of ['第二停利','第一停利','追價上限','觸發價','停損 / 失效價','即時價格','淨風險報酬比','核准交易張數','含成本風險估算'])assert.ok(plan.includes(label));
  assert.equal([...plan.matchAll(/<dd(?: class="[^"]+")?>—<\/dd>/g)].length,5);
  assert.doesNotMatch(plan,/46\.15|47\.75|49\.00/);assert.match(plan,/突破及回測/);assert.match(plan,/待接通/);
@@ -143,3 +145,4 @@ test('new attack-defense panel explicitly uses unavailable plan values, never fa
  assert.doesNotMatch(script,/plan-ladder|plan-preview|localStorage|sessionStorage|indexedDB/);
  assert.match(html,/每股 100 元（含）/);assert.match(html,/公開首頁不顯示私人掃描器即時狀態/);
 });
+

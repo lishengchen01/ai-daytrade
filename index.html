@@ -36,8 +36,9 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 #yuanta-assistant{background:var(--panel);border:1px solid #263a51;border-radius:13px;padding:12px 15px;margin:13px 0}
 #yuanta-assistant summary{font-size:15px;padding:3px 0}
 @media(max-width:360px){body{padding:11px}section{padding:12px}#app-pages button{font-size:13px}.compact-stats>div{padding:8px}.panel-heading h2{font-size:18px}}
+.plan-reference>summary{color:var(--accent);font-size:14px}.signal-countdown{font-variant-numeric:tabular-nums;font-size:18px}
 </style></head><body><h1>AI 台股智慧當沖 Pro</h1><small>私人多空提醒・攻防面板</small>
-<small id="release-info" style="display:block;margin-top:8px;line-height:1.6" aria-label="首頁更新及行情交易日期">介面 V1.08.14｜首頁更新：@@HOME_RELEASE_TW@@｜行情交易日：@@PUBLIC_QUOTE_DAY@@</small>
+<small id="release-info" style="display:block;margin-top:8px;line-height:1.6" aria-label="首頁更新及行情交易日期">介面 V1.08.15｜首頁更新：@@HOME_RELEASE_TW@@｜行情交易日：@@PUBLIC_QUOTE_DAY@@</small>
 <nav id="app-pages" aria-label="APP 分頁"><button type="button" id="page-home-button" aria-controls="page-home" aria-pressed="true">智慧當沖</button><button type="button" id="page-etf-button" aria-controls="page-etf" aria-pressed="false">正2／反1</button><button type="button" id="page-history-button" aria-controls="page-history" aria-pressed="false">通知紀錄</button></nav>
 <aside id="foreground-notice" hidden aria-label="目前有效通知"><div id="foreground-notice-text" role="status"></div><small id="foreground-notice-meta"></small><small>原始訊號90秒內有效，非下單指令。</small><button type="button" id="foreground-notice-open">查看有效通知明細</button></aside>
 <main id="page-home" aria-label="智慧當沖分頁">
@@ -54,7 +55,8 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 </section>
 <section class="plan-preview" id="plan-preview" aria-labelledby="plan-heading">
 <div class="panel-heading"><h2 id="plan-heading">交易攻防面板</h2><span class="panel-state pending">計畫尚未接通</span></div>
-<small>僅保留欄位；未取得已驗證計畫，不顯示價格或委託指引。</small>
+<small>未取得已驗證計畫，不顯示價格或委託指引。</small>
+<details class="plan-reference"><summary>展開攻防欄位（待接通）</summary>
 <dl class="plan-ladder" aria-label="攻防價位，尚無已驗證交易計畫">
 <dt>第二停利</dt><dd>—</dd>
 <dt>第一停利</dt><dd>—</dd>
@@ -74,6 +76,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 <div class="guide-row"><span>個股相對強弱</span><span>待接通</span></div>
 <div class="guide-row"><span>多空假設失效</span><span>待接通</span></div>
 <small>未接入已驗證動態追蹤，不代表條件成立或失效。</small></details>
+</details>
 <small class="panel-note">有效候選不等於核准交易計畫。須經實際行情、帳戶風控及後端驗證，APP 不自動下單。</small>
 </section>
 <details id="yuanta-assistant"><summary>元大證券下單助手</summary><div class="trade-empty"><strong>尚無核准交易計畫</strong><p>待取得有效交易計畫及實際持倉後，再產生進場及停損／停利參考。本人確認後人工下單。</p><small>APP 不會自動登入券商、下單、撤單或修改委託。</small></div></details>
@@ -149,7 +152,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
  permission();
  if(!navigator.serviceWorker){put("notice-worker","不支援");put("notice-detail","無法確認");return;}
  let expireTimer, replyTimer, waiting=false, names=new Map(), namesRequested=false, pageRows=[], fromClick=false, clickedRow=null;
- let previewTimer,clickPreview=null;
+ let previewTimer,clickPreview=null,countdowns=[];
  // Only a direct notification click may display its OS-visible original text.
  // This remains separate from active cards and is never counted as a signal.
  function clearPreview(){
@@ -191,7 +194,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
   if(meta)meta.textContent="原始時間 "+fmt.format(new Date(r.issued))+"｜剩餘 "+Math.ceil((r.issued+90000-now)/1000)+" 秒";
   box.hidden=false;
  }
- function clear(){clearTimeout(expireTimer);pageRows=[];banner(Date.now());clickedRow=null;if(fromClick)put("notice-click","最近點擊的通知目前無法核對（可能已過期或記憶體已釋放）。");out.textContent=blank;put("notice-active","尚未確認");put("notice-detail","目前無法讀取");}
+ function clear(){clearTimeout(expireTimer);pageRows=[];countdowns=[];banner(Date.now());clickedRow=null;if(fromClick)put("notice-click","最近點擊的通知目前無法核對（可能已過期或記憶體已釋放）。");out.textContent=blank;put("notice-active","尚未確認");put("notice-detail","目前無法讀取");}
  function empty(){clear();put("notice-active","0 筆");put("notice-detail","目前無有效明細");}
  function stop(){clearTimeout(replyTimer);waiting=false;clearPreview();clear();}
  function visible(){return !panel.hidden&&!document.hidden;}
@@ -204,7 +207,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
   banner(now);
   if(panel.hidden){
    // Clear hidden DOM but keep only the already-received, still-valid foreground snapshot.
-   clickedRow=null;out.textContent=blank;put("notice-active","尚未確認");put("notice-detail","目前無法讀取");
+   clickedRow=null;countdowns=[];out.textContent=blank;put("notice-active","尚未確認");put("notice-detail","目前無法讀取");
    if(pageRows.length)expireTimer=setTimeout(()=>updateCards(false),Math.max(0,Math.min(...pageRows.map(r=>r.issued+90000))-Date.now()));
    return;
   }
@@ -261,11 +264,11 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
   const n=document.createElement(tag);n.textContent=value;if(cls)n.className=cls;return n;
  }
  function field(card,label,value,cls){
-  const line=node("div","","guide-row");line.append(node("span",label),node("span",value,cls));card.append(line);
+  const line=node("div","","guide-row"), val=node("span",value,cls);line.append(node("span",label),val);card.append(line);return val;
  }
  const fmt=new Intl.DateTimeFormat("zh-TW",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
  function render(rows,now){
-  out.textContent="";
+  out.textContent="";countdowns=[];
   for(const r of rows){
    const card=node("article","","signal-card");
    const long=r.direction==="LONG_CONDITIONS",name=names.get(r.symbol);
@@ -276,8 +279,8 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
    field(card,"真實資料條件檢查","通過","signal-ok");
    field(card,"通知狀態","本機通知顯示請求成功");
    field(card,"原始訊號時間",fmt.format(new Date(r.issued)));
-   field(card,"有效期限","90秒");
-   field(card,"剩餘效期",Math.ceil((r.issued+90000-now)/1000)+" 秒","signal-countdown");
+   field(card,"有效至（台灣時間）",fmt.format(new Date(r.issued+90000)));
+   countdowns.push({issued:r.issued,element:field(card,"剩餘效期",Math.ceil((r.issued+90000-now)/1000)+" 秒","signal-countdown")});
    field(card,"訊號狀態","有效候選（非成交或核准計畫）");
    card.append(node("small","交易計畫（觸發價、追價上限、停損、停利、部位及風險報酬）尚未接通","signal-plan"));
    card.append(node("small","請複核即時行情、交易資格及帳戶風控。股票名稱取自公開盤後名冊；不是即時價格。","signal-note"));
@@ -324,7 +327,19 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
  route();
  query();
  let foregroundTicks=0;
- setInterval(()=>{if(!panel.hidden||++foregroundTicks%5===0)query();},1000);
+ setInterval(()=>{
+  if(document.hidden)return;
+  // Display clock is independent of worker replies; never renew the original issuance.
+  const now=Date.now();
+  if(pageRows.length){
+   if(pageRows.some(r=>!valid(r,now)))updateCards(false);
+   else{
+    banner(now);
+    for(const c of countdowns)c.element.textContent=Math.ceil((c.issued+90000-now)/1000)+" 秒";
+   }
+  }
+  if(!panel.hidden||++foregroundTicks%5===0)query();
+ },1000);
 })();
 </script>
 <script src="notifier-v1061.js"></script><script src="push-v1071.js"></script><script id="health-readonly-script">
@@ -421,4 +436,5 @@ el("health-refresh").addEventListener("click",()=>refresh(true));
 el("system-health").addEventListener("toggle",()=>{if(el("system-health").open)refresh(false);});
 })();
 </script></body></html>
+
 
