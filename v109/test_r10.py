@@ -89,3 +89,59 @@ class Workflow(TestCase):
         self.assertEqual(ds,list(x.GROUPS));self.assertEqual(n,3)
         self.assertFalse(y["deploy_allowed"]);self.assertFalse(y["costs_confirmed"])
         self.assertIn("start",actions)
+
+class PublicTransport(TestCase):
+    def runner(self, responses):
+        calls=[]
+        def run(args,**kwargs):
+            calls.append((args,kwargs))
+            result=responses.pop(0)
+            if isinstance(result,Exception):raise result
+            return result
+        return run,calls
+    @staticmethod
+    def done(stdout=b"",code=0):
+        return SimpleNamespace(stdout=stdout,returncode=code)
+    def check_blocked(self,responses,reason,day=None,platform="win32",calls_expected=None):
+        run,calls=self.runner(responses)
+        with self.assertRaisesRegex(q.Blocked,reason):
+            x.public_curl(day or x.h.DAYS[0],runner=run,platform=platform)
+        if calls_expected is not None:self.assertEqual(len(calls),calls_expected)
+    def test_schannel_success_fixed_url_no_insecure_flags_does_not_send_key(self):
+        payload=report(x.h.DAYS[0])
+        body=x.json.dumps(payload).encode()+b"\n200"
+        run,calls=self.runner([self.done(b"curl 8.8.0 libcurl/8.8.0 Schannel\n"),self.done(body)])
+        y=x.public_curl(x.h.DAYS[0],runner=run,platform="win32")
+        self.assertEqual(len(x.eligibility_report(y,x.h.DAYS[0])),4)
+        self.assertEqual(len(calls),2)
+        args,kw=calls[1]
+        self.assertTrue(args[0].endswith("curl.exe"))
+        self.assertEqual(args[1],"-q")
+        self.assertEqual(args[-1],x.TWSE+"?response=json&date=20260901&selectType=All")
+        for flag in ("--insecure","-k","--ssl-no-revoke","--location","-L","--header","--proxy-insecure"):
+            self.assertNotIn(flag,args)
+        self.assertIn("=https",args)
+        self.assertEqual(args[args.index("--noproxy")+1],"*")
+        self.assertFalse(kw.get("shell",False))
+    def test_unplanned_date_never_starts_curl(self):
+        self.check_blocked([],"UNPLANNED_DATE",day=x.h.DAYS[0]-timedelta(days=1),calls_expected=0)
+    def test_other_platform_no_network(self):
+        self.check_blocked([],"TWSE_WINDOWS_SCHANNEL_REQUIRED",platform="linux",calls_expected=0)
+    def test_alternate_tls_backend_no_http(self):
+        self.check_blocked([self.done(b"curl 8 libcurl/8 OpenSSL\n")],"TWSE_SCHANNEL_BACKEND_UNVERIFIED",calls_expected=1)
+    def test_native_tls_failure_stops_without_fallback(self):
+        self.check_blocked([self.done(b"curl 8 Schannel\n"),self.done(code=60)],"TWSE_CURL_EXIT_60",calls_expected=2)
+    def test_redirect_not_followed(self):
+        self.check_blocked([self.done(b"curl 8 Schannel\n"),self.done(b"{}\n302")],"TWSE_HTTP_NOT_200",calls_expected=2)
+    def test_non_json_stops(self):
+        self.check_blocked([self.done(b"curl 8 Schannel\n"),self.done(b"<html>\n200")],"TWSE_JSON_INVALID",calls_expected=2)
+    def test_too_large_rejected(self):
+        self.check_blocked([self.done(b"curl 8 Schannel\n"),self.done(b"x"*(x.MAX_BYTES+1)+b"\n200")],"TWSE_RESPONSE_TOO_LARGE",calls_expected=2)
+    def test_timeout_and_missing_binary_stops(self):
+        self.check_blocked([x.subprocess.TimeoutExpired("curl.exe",8)],"TWSE_CURL_TIMEOUT",calls_expected=1)
+        self.check_blocked([FileNotFoundError()],"TWSE_SYSTEM_CURL_NOT_FOUND",calls_expected=1)
+    def test_private_fetch_never_uses_public_curl(self):
+        with patch.object(x,"get_json",return_value={"ok":True}) as private,patch.object(x,"public_curl") as public:
+            x.fetch_range(x.SYMBOLS[0],x.GROUPS[0],"mock-key")
+        public.assert_not_called()
+        self.assertEqual(private.call_args.args[1]["X-API-KEY"],"mock-key")
