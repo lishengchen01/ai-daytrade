@@ -1,0 +1,117 @@
+const {test}=require("node:test"), assert=require("node:assert/strict"),fs=require("node:fs"),vm=require("node:vm");
+const html=fs.readFileSync("index.html","utf8");
+const code=html.match(/<script id="local-diagnostic-script">([\s\S]*?)<\/script>/)[1];
+const keys=["qualified_count","push_ready_count","attempted_alerts","notifications_sent","push_provider_not_accepted"];
+const slot={scheduled_elapsed_slots:10,observed_slots:9,completed_slots:8,noncompleted_slots:1,conflicting_completed_slots:0,unobserved_slots:1};
+const gates={"族群方向未得到驗證":12,"五分鐘策略或當沖資格條件未全數通過":5};
+const metrics=(...a)=>Object.fromEntries(keys.map((k,i)=>[k,a[i]||0]));
+function raw(a=metrics(),date="2026-12-21"){
+ return {policy:"R12/local-aggregate-diagnostics-v1",status:"AGGREGATE_DIAGNOSTIC_READY",date,history_integrity_review_required:false,
+         ...slot,metrics:{...a,bars_missing_internal:3},metrics_known_completed_slots:Object.fromEntries(keys.map(k=>[k,8])),gate_counts:gates};
+}
+function nested(policy,a=metrics(),date="2026-12-21"){
+ const v={diagnostic_date:date,integrity_review_required:false,slots:slot,notification:a,gate_occurrences:gates,
+            bar_quality_occurrences:{bars_missing_internal:3}};
+ return {policy,[policy==="R12.1/offline-paired-gates-v1"?"aggregate":"r12_audit"]:v};
+}
+function harness(){
+ const nodes={},docevents={},winevents={},calls=[];
+ const ids=["file","status","summary","clear","date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","conclusion"];
+ for(const id of ids)nodes["local-diagnostic-"+id]={textContent:"",hidden:id==="summary",value:"",files:[],listeners:{},
+    addEventListener(k,f){this.listeners[k]=f;}};
+ const doc={hidden:false,getElementById:k=>nodes[k],addEventListener(k,f){docevents[k]=f}};
+ const win={addEventListener(k,f){winevents[k]=f}};
+ class FixedDate extends Date{constructor(...a){super(...(a.length?a:["2026-12-21T08:00:00Z"]));}static now(){return Date.parse("2026-12-21T08:00:00Z");}}
+ const no=(...a)=>{calls.push(a);throw Error("unexpected operation")};
+ vm.runInNewContext(code,{document:doc,window:win,Date:FixedDate,Intl,fetch:no,XMLHttpRequest:no,
+    Notification:{requestPermission:no},navigator:{sendBeacon:no,serviceWorker:{getRegistration:no}},
+    localStorage:{setItem:no,getItem:no},sessionStorage:{setItem:no},indexedDB:{open:no}});
+ const v=k=>nodes["local-diagnostic-"+k];
+ const load=async x=>{const txt=typeof x==="string"?x:JSON.stringify(x);v("file").files=[{size:Buffer.byteLength(txt),text:async()=>txt}];await v("file").listeners.change();};
+ const loadObject=async f=>{v("file").files=[f];return v("file").listeners.change();};
+ const blocked=()=>{assert.equal(v("summary").hidden,true);assert.match(v("status").textContent,/無法確認|檔案過大/);assert.equal(v("qualified").textContent,"—")};
+ return {v,load,loadObject,blocked,doc,docevents,winevents,calls};
+}
+test("local only panel is collapsible and on the home page, unchanged three tabs",()=>{
+ const home=html.split('<main id="page-home"')[1].split("</main>")[0];
+ assert.match(home,/<details class="notification-settings" id="local-scan-diagnostic">/);
+ assert.match(home,/id="local-diagnostic-file" type="file"/);
+ assert.match(home,/不上傳、不保存/);
+ assert.match(html,/介面 V1\.08\.16/);
+ assert.equal((html.match(/id="local-scan-diagnostic"/g)||[]).length,1);
+});
+test("R12 zero qualified explains upstream silence, not an iPhone test",async()=>{
+ const h=harness();await h.load(raw());
+ assert.equal(h.v("summary").hidden,false);assert.equal(h.v("completion").textContent,"80.00%（8/10）");
+ assert.equal(h.v("qualified").textContent,"0");assert.equal(h.v("sector").textContent,"12");
+ assert.match(h.v("conclusion").textContent,/未記錄正式合格訊號.*不能由此判定 iPhone/);
+ assert.match(h.v("date").textContent,/今日報告，非即時/);assert.equal(h.calls.length,0);
+});
+test("audit formats R12.1 and R12.2 parse without performance or release claims",async()=>{
+ const h=harness();
+ for(const p of ["R12.1/offline-paired-gates-v1","R12.2/isolated-research-v1"]){
+  await h.load(nested(p));
+  assert.equal(h.v("summary").hidden,false);assert.equal(h.v("bars").textContent,"3");
+  assert.match(h.v("conclusion").textContent,/未嘗試推播/);
+ }assert.equal(h.calls.length,0);
+});
+test("separate stages: candidates, ready, attempted, service acceptance",async()=>{
+ const h=harness();
+ for(const [counts,pattern] of [
+   [[3,0,0,0,0],/未準備發送/],[[3,2,0,0,0],/未記錄發送嘗試/],
+   [[3,2,1,0,1],/推播服務未接受/],[[3,2,1,0,0],/原因仍需複核/],[[3,2,1,1,0],/實際 iPhone 顯示或已讀仍未確認/]]){
+   await h.load(raw(metrics(...counts)));assert.match(h.v("conclusion").textContent,pattern);
+ }
+});
+test("prior date not presented as today; Taiwan future and impossible date blocked",async()=>{
+ const h=harness();await h.load(raw(metrics(),"2026-12-20"));assert.match(h.v("date").textContent,/較早報告，非今日狀態/);
+ for(const day of ["2026-12-22","2026-02-30","bad"]){await h.load(raw(metrics(),day));h.blocked();}
+});
+test("missing metrics, partial R12, invalid slots and conflicting history fail closed",async()=>{
+ const h=harness();
+ for(const change of [
+  r=>delete r.metrics.qualified_count,r=>r.metrics_known_completed_slots.qualified_count=7,r=>r.completed_slots=0,
+  r=>r.observed_slots=11,r=>r.unobserved_slots=0,r=>r.scheduled_elapsed_slots=255,r=>r.conflicting_completed_slots=1,
+  r=>r.history_integrity_review_required=true,r=>delete r.history_integrity_review_required]){
+   const v=raw();change(v);await h.load(v);h.blocked();
+ }
+});
+test("malformed or inconsistent stages clear previous report",async()=>{
+ const h=harness();await h.load(raw());
+ for(const a of [[0,1,0,0,0],[1,2,0,0,0],[1,0,1,0,0],[1,1,0,1,0],[1,1,1,1,1],[false,0,0,0,0],["1",0,0,0,0],[-1,0,0,0,0]]){
+  const n=Object.fromEntries(keys.map((k,i)=>[k,a[i]]));await h.load(raw(n));h.blocked();
+ }
+ await h.load({"policy":"unknown"});h.blocked();await h.load("{bad");h.blocked();
+});
+test("missing optional counts remain unknown, not falsely zero",async()=>{
+ const h=harness();const r=raw();delete r.gate_counts;delete r.metrics.bars_missing_internal;await h.load(r);
+ assert.equal(h.v("summary").hidden,false);assert.equal(h.v("sector").textContent,"未提供");assert.equal(h.v("bars").textContent,"未提供");
+});
+test("oversized and unreadable file refused without reading",async()=>{
+ const h=harness();let n=0;
+ await h.loadObject({size:262145,text:async()=>{n++;return "{}"}});h.blocked();assert.equal(n,0);
+ await h.loadObject({size:0,text:async()=>{n++;return "{}"}});h.blocked();assert.equal(n,0);
+ await h.loadObject({size:3});h.blocked();
+});
+test("clear and page hide erase aggregate and abort pending read",async()=>{
+ const h=harness();await h.load(raw());
+ h.v("clear").listeners.click();assert.equal(h.v("summary").hidden,true);assert.equal(h.v("qualified").textContent,"—");
+ let release;const pending=h.loadObject({size:100,text:()=>new Promise(r=>{release=r})});
+ h.doc.hidden=true;h.docevents.visibilitychange();release(JSON.stringify(raw()));await pending;
+ assert.equal(h.v("summary").hidden,true);assert.match(h.v("status").textContent,/離開前景/);
+ h.doc.hidden=false;await h.load(raw());h.winevents.pagehide();assert.equal(h.v("summary").hidden,true);
+});
+test("a delayed old import cannot overwrite a newer one",async()=>{
+ const h=harness();let finish;const pending=h.loadObject({size:200,text:()=>new Promise(r=>{finish=r})});
+ await h.load(raw(metrics(2,1,0,0,0)));finish(JSON.stringify(raw()));await pending;
+ assert.equal(h.v("qualified").textContent,"2");
+});
+test("unknown file fields and arbitrary text are never copied to DOM",async()=>{
+ const h=harness(),r=raw();
+ r.secret="PRIVATE_KEY_DO_NOT_DISPLAY";r.gate_counts={"<img src=x onerror=alert(1)>":6};
+ await h.load(r);
+ assert.equal(h.v("summary").hidden,false);assert.equal(h.v("sector").textContent,"未提供");
+ for(const k of ["date","completion","conclusion","status","sector","strategy","bars"])
+  assert.doesNotMatch(h.v(k).textContent,/PRIVATE_KEY|<img/);
+ assert.equal(h.calls.length,0);
+});
