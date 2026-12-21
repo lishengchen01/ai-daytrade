@@ -95,7 +95,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 <div class="guide-row"><span>最後檢查時間</span><span id="health-checked">—</span></div>
 <small id="health-note" role="status" aria-live="polite">展開後讀取公開行情；按重新檢查可測試已設定的私人服務。私人服務在線及本機訂閱存在，不等於掃描器正常或推播已送達。</small></details>
 <details class="notification-settings" id="local-scan-diagnostic"><summary>無通知原因｜本機診斷</summary>
-<small>選擇 Windows 產生的 R12、R12.1 或 R12.2 聚合 JSON。只在這個畫面暫時讀取，不上傳、不保存，也不觸發推播。不是即時掃描狀態。</small>
+<small>選擇 Windows 產生的 R12 至 R12.3 聚合 JSON。只在這個畫面暫時讀取，不上傳、不保存，也不觸發推播。不是即時掃描狀態。</small>
 <label for="local-diagnostic-file">診斷報告</label>
 <input id="local-diagnostic-file" type="file" accept=".json,application/json">
 <button id="local-diagnostic-clear" class="push-forget" type="button">清除本機報告</button>
@@ -112,6 +112,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 <div class="guide-row"><span>族群方向未驗證</span><span id="local-diagnostic-sector">—</span></div>
 <div class="guide-row"><span>五分鐘策略／資格未通過</span><span id="local-diagnostic-strategy">—</span></div>
 <div class="guide-row"><span>中間分鐘 K 線缺漏</span><span id="local-diagnostic-bars">—</span></div>
+<div class="guide-row"><span>科研驗證</span><span id="local-diagnostic-research">—</span></div>
 <p id="local-diagnostic-conclusion" class="trade-status"></p>
 <small>阻擋與缺漏為發生次數，可重疊，非不同股票數。缺漏不一定是行情服務故障；推播服務接受不等於 iPhone 實際顯示。匯入內容未經伺服器驗證。</small>
 </div>
@@ -462,7 +463,7 @@ el("system-health").addEventListener("toggle",()=>{if(el("system-health").open)r
 const el=id=>document.getElementById(id);
 const file=el("local-diagnostic-file"), status=el("local-diagnostic-status"), summary=el("local-diagnostic-summary");
 if(!file||!status||!summary)return;
-const fields=["date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","conclusion"];
+const fields=["date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","research","conclusion"];
 const field=k=>el("local-diagnostic-"+k);
 const put=(k,v)=>{const n=field(k);if(n)n.textContent=String(v);};
 const MAX_BYTES=256*1024;
@@ -487,14 +488,27 @@ function taipeiToday(){
 function normalized(root){
  if(!obj(root)||!own(root,"policy"))throw Error("schema");
  let date,slots,notify,gates,bars,integrity;
+ let research="未提供前推驗證狀態";
  if(root.policy==="R12/local-aggregate-diagnostics-v1"){
   if(root.status!=="AGGREGATE_DIAGNOSTIC_READY")throw Error("not-ready");
   date=root.date;slots=root;integrity=root.history_integrity_review_required;notify=root.metrics;gates=root.gate_counts;bars=root.metrics;
   if(!obj(root.metrics_known_completed_slots)||
      officialKeys.some(k=>!own(root.metrics_known_completed_slots,k)||root.metrics_known_completed_slots[k]!==root.completed_slots))throw Error("partial");
- }else if(root.policy==="R12.1/offline-paired-gates-v1"||root.policy==="R12.2/isolated-research-v1"){
+ }else if(root.policy==="R12.1/offline-paired-gates-v1"||root.policy==="R12.2/isolated-research-v1"||root.policy==="R12.3/paired-forward-replay-v1"){
   const a=root.policy==="R12.1/offline-paired-gates-v1"?root.aggregate:root.r12_audit;
   if(!obj(a))throw Error("not-ready");
+  if(root.policy==="R12.3/paired-forward-replay-v1"){
+   if(root.promotion_allowed!==false||root.deploy_allowed!==false||root.push_allowed!==false)throw Error("research-policy");
+   if(root.status==="NO_AUTHORIZED_PAIRED_FORWARD_DATA"&&root.real_paired_evaluated===false&&root.performance_evaluated===false&&root.paired_replay===null)
+    research="尚缺配對行情，未回測";
+   else if((root.status==="PAIRED_DESCRIPTIVE_ONLY"||root.status==="PAIRED_INPUT_INCOMPLETE_OR_NO_EVENTS")&&root.real_paired_evaluated===true&&
+     obj(root.paired_replay)&&root.paired_replay.status===root.status&&root.paired_replay.real_paired_evaluated===true&&
+     root.paired_replay.promotion_allowed===false&&typeof root.performance_evaluated==="boolean"&&
+     root.paired_replay.performance_evaluated===root.performance_evaluated&&
+     root.performance_evaluated===(root.status==="PAIRED_DESCRIPTIVE_ONLY"))
+    research=root.performance_evaluated?"報告記載配對描述，未核准上線":"配對資料不足或無事件，未完成比較";
+   else throw Error("research-status");
+  }
   date=a.diagnostic_date;slots=a.slots;integrity=a.integrity_review_required;notify=a.notification;gates=a.gate_occurrences;bars=a.bar_quality_occurrences;
  }else throw Error("schema");
  if(integrity!==false)throw Error("integrity");
@@ -520,7 +534,7 @@ function normalized(root){
  else conclusion="報告記載推播服務接受通知；實際 iPhone 顯示或已讀仍未確認。";
  return {date,today,elapsed,completed,qualified,ready,attempted,sent,rejected,
   sector:optional(gates,"族群方向未得到驗證"),strategy:optional(gates,"五分鐘策略或當沖資格條件未全數通過"),
-  bars:optional(bars,"bars_missing_internal"),conclusion};
+  bars:optional(bars,"bars_missing_internal"),research,conclusion};
 }
 let generation=0;
 function reset(message){
@@ -534,7 +548,7 @@ function render(d){
  put("qualified",d.qualified);put("attempted",d.attempted);put("sent",d.sent);
  put("ready-reject",d.ready+" / "+d.rejected);
  put("sector",displayCount(d.sector));put("strategy",displayCount(d.strategy));put("bars",displayCount(d.bars));
- put("conclusion",d.conclusion);summary.hidden=false;status.textContent="已讀取本機聚合報告";
+ put("research",d.research);put("conclusion",d.conclusion);summary.hidden=false;status.textContent="已讀取本機聚合報告";
 }
 file.addEventListener("change",async()=>{
  const chosen=file.files&&file.files.length===1?file.files[0]:null;
