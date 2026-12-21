@@ -38,7 +38,7 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 @media(max-width:360px){body{padding:11px}section{padding:12px}#app-pages button{font-size:13px}.compact-stats>div{padding:8px}.panel-heading h2{font-size:18px}}
 .plan-reference>summary{color:var(--accent);font-size:14px}.signal-countdown{font-variant-numeric:tabular-nums;font-size:18px}
 </style></head><body><h1>AI 台股智慧當沖 Pro</h1><small>私人多空提醒・攻防面板</small>
-<small id="release-info" style="display:block;margin-top:8px;line-height:1.6" aria-label="首頁更新及行情交易日期">介面 V1.08.15｜首頁更新：@@HOME_RELEASE_TW@@｜行情交易日：@@PUBLIC_QUOTE_DAY@@</small>
+<small id="release-info" style="display:block;margin-top:8px;line-height:1.6" aria-label="首頁更新及行情交易日期">介面 V1.08.16｜首頁更新：@@HOME_RELEASE_TW@@｜行情交易日：@@PUBLIC_QUOTE_DAY@@</small>
 <nav id="app-pages" aria-label="APP 分頁"><button type="button" id="page-home-button" aria-controls="page-home" aria-pressed="true">智慧當沖</button><button type="button" id="page-etf-button" aria-controls="page-etf" aria-pressed="false">正2／反1</button><button type="button" id="page-history-button" aria-controls="page-history" aria-pressed="false">通知紀錄</button></nav>
 <aside id="foreground-notice" hidden aria-label="目前有效通知"><div id="foreground-notice-text" role="status"></div><small id="foreground-notice-meta"></small><small>原始訊號90秒內有效，非下單指令。</small><button type="button" id="foreground-notice-open">查看有效通知明細</button></aside>
 <main id="page-home" aria-label="智慧當沖分頁">
@@ -94,7 +94,28 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 <div class="guide-row"><span>Windows 掃描／Fugle</span><span>尚未接入私人營運狀態</span></div>
 <div class="guide-row"><span>最後檢查時間</span><span id="health-checked">—</span></div>
 <small id="health-note" role="status" aria-live="polite">展開後讀取公開行情；按重新檢查可測試已設定的私人服務。私人服務在線及本機訂閱存在，不等於掃描器正常或推播已送達。</small></details>
-<details class="notification-settings" id="notification-settings"><summary>系統通知與推播設定</summary><section id="notify1061"><h2>📲 iPhone 手機通知（V1.06.1）</h2><small>先測試 iPhone 系統通知：需從主畫面「智慧當沖」開啟並由本人允許。此區僅測試本機通知；私人遠端推播請在下方檢查。</small><button id="notify1061allow" type="button">允許通知</button><button id="notify1061test" type="button">發送本機測試通知</button><button id="notify1061check" type="button">重新檢查通知狀態</button><pre id="notify1061status" aria-live="polite">檢查通知權限中…</pre><small>測試通知不使用 Fugle 金鑰、不傳送行情或私人資料。無效／模擬資料不會觸發正式交易訊號。</small></section><section id="push1071"><h2>🔔 V1.07.1 私人自動訊號推播</h2><small>使用 V1.07 Fugle 真實行情策略引擎。須先部署「自己的私人 HTTPS 推播伺服器」及完成交易資格與行情授權；未串接時不會收到自動訊號。不能把 Fugle API Key 貼進此頁。</small><label>私人推播伺服器網址<input id="push1071url" type="url" inputmode="url" placeholder="https://notify.example.com/" autocomplete="url"></label><label>私人推播配對碼（非 Fugle Key）<input id="push1071pair" type="password" autocomplete="off" placeholder="私人伺服器配對碼，至少32字元"></label><label class="push-save-choice"><input id="push1073remember" type="checkbox">記住這台 iPhone 的私人推播配對碼</label><small id="push1073persistStatus" class="push-storage-note" aria-live="polite">本機保存狀態：檢查中…</small><small class="push-storage-note">只在訂閱或遠端測試成功後儲存在這台裝置的網站資料中（非 iPhone 鑰匙圈）。僅建議私人手機使用；清除網站資料或刪除 APP 後可能需要重新輸入。</small><button id="push1073forget" class="push-forget" type="button">忘記這台裝置的配對碼</button><button id="push1071subscribe" type="button">訂閱私人遠端通知</button><button id="push1071test" type="button">發送遠端測試推播</button><button id="push1071unsubscribe" type="button">取消私人推播訂閱</button><pre id="push1071status" aria-live="polite">尚未連接私人推播伺服器。</pre><small>與前面的「發送本機測試通知」不同：遠端測試必須真的連到你的私人服務。真實多空候選不等於下單建議；無效或模擬資料不能觸發。</small></section></details></main><main id="page-etf" aria-label="正2／反1分頁" hidden><section id="etf-pair" aria-labelledby="etf-heading"><h2 id="etf-heading">台灣50 正2／反1 專區</h2><small>獨立研究候選版｜尚未接通私人即時行情，不使用一般個股的開盤跳空或同業條件。</small><div class="trade-empty"><strong>00631L 元大台灣50正2</strong><p>單日臺灣50指數正向2倍目標</p><div class="guide-row"><span>ETF 多空分析</span><span>待接通</span></div><div class="guide-row"><span>對應市場方向</span><span>—</span></div></div><div class="trade-empty"><strong>00632R 元大台灣50反1</strong><p>單日臺灣50指數反向1倍目標</p><div class="guide-row"><span>ETF 多空分析</span><span>待接通</span></div><div class="guide-row"><span>對應市場方向</span><span>—</span></div></div><p class="trade-status">尚無有效研究訊號；不是看多或看空判斷。</p><small>兩檔分開分析，交叉方向僅供研究，不作為強制門檻。不代表兩筆獨立風險。槓桿及反向倍數為單日目標，非保證。尚未開放推播、交易計畫或下單。</small></section></main><main id="page-history" aria-label="通知紀錄分頁" hidden><section id="live-notification"><h2>有效多空通知明細</h2><small>優先顯示股票、方向、時間及策略。只在原始90秒效期內顯示，不延長效期。APP開啟且在前景時，切換分頁不會丟棄已取得的有效明細。</small><p id="notice-click" role="status">尚未從通知開啟；下方為目前有效訊號。</p><div id="notice-click-preview" class="trade-empty" role="status" hidden></div><div id="live-notification-output" aria-live="polite">目前無可讀取的有效訊號</div><small>點擊通知時會核對最近一次點擊是否仍有有效明細。其他有效訊號分開顯示。若無法核對效期，僅短暫顯示剛點擊的手機通知原文，不重建舊訊號、不列為有效候選或歷史紀錄。</small></section><section id="notification-center"><h2>智慧當沖｜通知中心</h2><small>今日通知顯示請求成功次數（台灣時間）</small><h2 id="notice-today" aria-live="polite">尚未讀取</h2><div class="guide-row"><span>目前有效訊號</span><span id="notice-active">尚未確認</span></div><div class="guide-row"><span>通知明細</span><span id="notice-detail" role="status">尚未讀取</span></div><div class="guide-row"><span>手機通知權限</span><span id="notice-permission">尚未確認</span></div><div class="guide-row"><span>背景通知程式</span><span id="notice-worker">尚未確認</span></div><small>顯示請求成功不代表手機曾跳出橫幅或已讀。若未看到通知，請檢查 iPhone 專注模式、通知中心與通知權限；本 APP 無法讀取專注模式設定。過期或背景記憶體釋放後不保存個別明細，僅保留每日技術計數。</small><button type="button" id="notice-refresh">重新檢查通知</button></section><section id="notification-history"><h2>歷史通知統計</h2><p>個別歷史通知明細：富果已確認本人使用及基本方案；交易所保存欄位與期限待確認，目前暫不保存。</p><p>本機最近7日通知顯示請求統計。僅在新版通知程式生效後開始累計，不補登舊通知。</p><small>依台灣日期計算。保留每日技術計數，不保存股票代號、多空方向、個別訊號時間或價格。通知顯示請求成功不等於本人已讀或成交。</small><button type="button" id="history-refresh">重新讀取本機紀錄</button><pre id="history-output" role="status" aria-live="polite">尚未讀取</pre></section></main>
+<details class="notification-settings" id="local-scan-diagnostic"><summary>無通知原因｜本機診斷</summary>
+<small>選擇 Windows 產生的 R12、R12.1 或 R12.2 聚合 JSON。只在這個畫面暫時讀取，不上傳、不保存，也不觸發推播。不是即時掃描狀態。</small>
+<label for="local-diagnostic-file">診斷報告</label>
+<input id="local-diagnostic-file" type="file" accept=".json,application/json">
+<button id="local-diagnostic-clear" class="push-forget" type="button">清除本機報告</button>
+<p id="local-diagnostic-status" role="status" aria-live="polite">尚未匯入報告</p>
+<div id="local-diagnostic-summary" hidden>
+<small id="local-diagnostic-date"></small>
+<div class="compact-stats" style="margin-top:8px">
+<div><small>掃描完成率（參考排程）</small><strong id="local-diagnostic-completion">—</strong></div>
+<div><small>正式合格訊號</small><strong id="local-diagnostic-qualified">—</strong></div>
+<div><small>嘗試發送</small><strong id="local-diagnostic-attempted">—</strong></div>
+<div><small>推播服務接受</small><strong id="local-diagnostic-sent">—</strong></div>
+</div>
+<div class="guide-row"><span>已準備／服務拒絕</span><span id="local-diagnostic-ready-reject">—</span></div>
+<div class="guide-row"><span>族群方向未驗證</span><span id="local-diagnostic-sector">—</span></div>
+<div class="guide-row"><span>五分鐘策略／資格未通過</span><span id="local-diagnostic-strategy">—</span></div>
+<div class="guide-row"><span>中間分鐘 K 線缺漏</span><span id="local-diagnostic-bars">—</span></div>
+<p id="local-diagnostic-conclusion" class="trade-status"></p>
+<small>阻擋與缺漏為發生次數，可重疊，非不同股票數。缺漏不一定是行情服務故障；推播服務接受不等於 iPhone 實際顯示。匯入內容未經伺服器驗證。</small>
+</div>
+</details><details class="notification-settings" id="notification-settings"><summary>系統通知與推播設定</summary><section id="notify1061"><h2>📲 iPhone 手機通知（V1.06.1）</h2><small>先測試 iPhone 系統通知：需從主畫面「智慧當沖」開啟並由本人允許。此區僅測試本機通知；私人遠端推播請在下方檢查。</small><button id="notify1061allow" type="button">允許通知</button><button id="notify1061test" type="button">發送本機測試通知</button><button id="notify1061check" type="button">重新檢查通知狀態</button><pre id="notify1061status" aria-live="polite">檢查通知權限中…</pre><small>測試通知不使用 Fugle 金鑰、不傳送行情或私人資料。無效／模擬資料不會觸發正式交易訊號。</small></section><section id="push1071"><h2>🔔 V1.07.1 私人自動訊號推播</h2><small>使用 V1.07 Fugle 真實行情策略引擎。須先部署「自己的私人 HTTPS 推播伺服器」及完成交易資格與行情授權；未串接時不會收到自動訊號。不能把 Fugle API Key 貼進此頁。</small><label>私人推播伺服器網址<input id="push1071url" type="url" inputmode="url" placeholder="https://notify.example.com/" autocomplete="url"></label><label>私人推播配對碼（非 Fugle Key）<input id="push1071pair" type="password" autocomplete="off" placeholder="私人伺服器配對碼，至少32字元"></label><label class="push-save-choice"><input id="push1073remember" type="checkbox">記住這台 iPhone 的私人推播配對碼</label><small id="push1073persistStatus" class="push-storage-note" aria-live="polite">本機保存狀態：檢查中…</small><small class="push-storage-note">只在訂閱或遠端測試成功後儲存在這台裝置的網站資料中（非 iPhone 鑰匙圈）。僅建議私人手機使用；清除網站資料或刪除 APP 後可能需要重新輸入。</small><button id="push1073forget" class="push-forget" type="button">忘記這台裝置的配對碼</button><button id="push1071subscribe" type="button">訂閱私人遠端通知</button><button id="push1071test" type="button">發送遠端測試推播</button><button id="push1071unsubscribe" type="button">取消私人推播訂閱</button><pre id="push1071status" aria-live="polite">尚未連接私人推播伺服器。</pre><small>與前面的「發送本機測試通知」不同：遠端測試必須真的連到你的私人服務。真實多空候選不等於下單建議；無效或模擬資料不能觸發。</small></section></details></main><main id="page-etf" aria-label="正2／反1分頁" hidden><section id="etf-pair" aria-labelledby="etf-heading"><h2 id="etf-heading">台灣50 正2／反1 專區</h2><small>獨立研究候選版｜尚未接通私人即時行情，不使用一般個股的開盤跳空或同業條件。</small><div class="trade-empty"><strong>00631L 元大台灣50正2</strong><p>單日臺灣50指數正向2倍目標</p><div class="guide-row"><span>ETF 多空分析</span><span>待接通</span></div><div class="guide-row"><span>對應市場方向</span><span>—</span></div></div><div class="trade-empty"><strong>00632R 元大台灣50反1</strong><p>單日臺灣50指數反向1倍目標</p><div class="guide-row"><span>ETF 多空分析</span><span>待接通</span></div><div class="guide-row"><span>對應市場方向</span><span>—</span></div></div><p class="trade-status">尚無有效研究訊號；不是看多或看空判斷。</p><small>兩檔分開分析，交叉方向僅供研究，不作為強制門檻。不代表兩筆獨立風險。槓桿及反向倍數為單日目標，非保證。尚未開放推播、交易計畫或下單。</small></section></main><main id="page-history" aria-label="通知紀錄分頁" hidden><section id="live-notification"><h2>有效多空通知明細</h2><small>優先顯示股票、方向、時間及策略。只在原始90秒效期內顯示，不延長效期。APP開啟且在前景時，切換分頁不會丟棄已取得的有效明細。</small><p id="notice-click" role="status">尚未從通知開啟；下方為目前有效訊號。</p><div id="notice-click-preview" class="trade-empty" role="status" hidden></div><div id="live-notification-output" aria-live="polite">目前無可讀取的有效訊號</div><small>點擊通知時會核對最近一次點擊是否仍有有效明細。其他有效訊號分開顯示。若無法核對效期，僅短暫顯示剛點擊的手機通知原文，不重建舊訊號、不列為有效候選或歷史紀錄。</small></section><section id="notification-center"><h2>智慧當沖｜通知中心</h2><small>今日通知顯示請求成功次數（台灣時間）</small><h2 id="notice-today" aria-live="polite">尚未讀取</h2><div class="guide-row"><span>目前有效訊號</span><span id="notice-active">尚未確認</span></div><div class="guide-row"><span>通知明細</span><span id="notice-detail" role="status">尚未讀取</span></div><div class="guide-row"><span>手機通知權限</span><span id="notice-permission">尚未確認</span></div><div class="guide-row"><span>背景通知程式</span><span id="notice-worker">尚未確認</span></div><small>顯示請求成功不代表手機曾跳出橫幅或已讀。若未看到通知，請檢查 iPhone 專注模式、通知中心與通知權限；本 APP 無法讀取專注模式設定。過期或背景記憶體釋放後不保存個別明細，僅保留每日技術計數。</small><button type="button" id="notice-refresh">重新檢查通知</button></section><section id="notification-history"><h2>歷史通知統計</h2><p>個別歷史通知明細：富果已確認本人使用及基本方案；交易所保存欄位與期限待確認，目前暫不保存。</p><p>本機最近7日通知顯示請求統計。僅在新版通知程式生效後開始累計，不補登舊通知。</p><small>依台灣日期計算。保留每日技術計數，不保存股票代號、多空方向、個別訊號時間或價格。通知顯示請求成功不等於本人已讀或成交。</small><button type="button" id="history-refresh">重新讀取本機紀錄</button><pre id="history-output" role="status" aria-live="polite">尚未讀取</pre></section></main>
 <script id="app-pages-script">
 (() => {
  "use strict";
@@ -434,6 +455,107 @@ async function refresh(includePrivate){
 }
 el("health-refresh").addEventListener("click",()=>refresh(true));
 el("system-health").addEventListener("toggle",()=>{if(el("system-health").open)refresh(false);});
+})();
+</script><script id="local-diagnostic-script">
+(() => {
+"use strict";
+const el=id=>document.getElementById(id);
+const file=el("local-diagnostic-file"), status=el("local-diagnostic-status"), summary=el("local-diagnostic-summary");
+if(!file||!status||!summary)return;
+const fields=["date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","conclusion"];
+const field=k=>el("local-diagnostic-"+k);
+const put=(k,v)=>{const n=field(k);if(n)n.textContent=String(v);};
+const MAX_BYTES=256*1024;
+const officialKeys=["qualified_count","push_ready_count","attempted_alerts","notifications_sent","push_provider_not_accepted"];
+const slotKeys=["scheduled_elapsed_slots","observed_slots","completed_slots","noncompleted_slots","conflicting_completed_slots","unobserved_slots"];
+const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
+const own=(o,k)=>obj(o)&&Object.prototype.hasOwnProperty.call(o,k);
+const count=v=>Number.isSafeInteger(v)&&v>=0;
+const optional=(o,k)=>own(o,k)&&count(o[k])?o[k]:null;
+const displayCount=v=>v===null?"未提供":String(v);
+const validDate=v=>{
+ if(typeof v!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(v))return false;
+ const t=new Date(v+"T00:00:00Z");
+ return Number.isFinite(t.getTime())&&t.toISOString().slice(0,10)===v;
+};
+function taipeiToday(){
+ const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Taipei",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+ const p=k=>parts.find(x=>x.type===k)?.value;
+ const d=[p("year"),p("month"),p("day")].join("-");
+ if(!validDate(d))throw Error("clock");return d;
+}
+function normalized(root){
+ if(!obj(root)||!own(root,"policy"))throw Error("schema");
+ let date,slots,notify,gates,bars,integrity;
+ if(root.policy==="R12/local-aggregate-diagnostics-v1"){
+  if(root.status!=="AGGREGATE_DIAGNOSTIC_READY")throw Error("not-ready");
+  date=root.date;slots=root;integrity=root.history_integrity_review_required;notify=root.metrics;gates=root.gate_counts;bars=root.metrics;
+  if(!obj(root.metrics_known_completed_slots)||
+     officialKeys.some(k=>!own(root.metrics_known_completed_slots,k)||root.metrics_known_completed_slots[k]!==root.completed_slots))throw Error("partial");
+ }else if(root.policy==="R12.1/offline-paired-gates-v1"||root.policy==="R12.2/isolated-research-v1"){
+  const a=root.policy==="R12.1/offline-paired-gates-v1"?root.aggregate:root.r12_audit;
+  if(!obj(a))throw Error("not-ready");
+  date=a.diagnostic_date;slots=a.slots;integrity=a.integrity_review_required;notify=a.notification;gates=a.gate_occurrences;bars=a.bar_quality_occurrences;
+ }else throw Error("schema");
+ if(integrity!==false)throw Error("integrity");
+ if(!validDate(date))throw Error("date");
+ const today=taipeiToday();if(date>today)throw Error("future");
+ if(!obj(slots)||!obj(notify)||slotKeys.some(k=>!own(slots,k)||!count(slots[k]))||
+    officialKeys.some(k=>!own(notify,k)||!count(notify[k])))throw Error("counts");
+ const [elapsed,observed,completed,noncompleted,conflict,missing]=slotKeys.map(k=>slots[k]);
+ if(elapsed===0||elapsed>254||completed===0||conflict!==0||observed>elapsed||completed>observed||
+    missing!==elapsed-observed||noncompleted!==observed-completed)throw Error("counts");
+ const [qualified,ready,attempted,sent,rejected]=officialKeys.map(k=>notify[k]);
+ // A zero upstream stage cannot coexist with downstream work in a complete
+ // same-denominator R12 report. Do not guess from inconsistent counts.
+ if(ready>qualified||attempted>ready||sent>attempted||rejected>attempted||rejected>attempted-sent||
+    (qualified===0&&(ready!==0||attempted!==0||sent!==0||rejected!==0))||
+    (ready===0&&(attempted!==0||sent!==0||rejected!==0))||
+    (attempted===0&&(sent!==0||rejected!==0)))throw Error("counts");
+ let conclusion;
+ if(qualified===0)conclusion="報告未記錄正式合格訊號，也未嘗試推播；不能由此判定 iPhone 接收正常或故障。";
+ else if(ready===0)conclusion="已有合格訊號，但未準備發送；需核對發送前資格及限制，報告不能確定單一原因。";
+ else if(attempted===0)conclusion="已有待發送訊號，但未記錄發送嘗試；需核對本機授權、效期及發送條件。";
+ else if(sent===0)conclusion=rejected>0?"曾嘗試發送，並有推播服務未接受紀錄；尚未證實手機送達。":"曾嘗試發送，但未記錄服務接受；原因仍需複核。";
+ else conclusion="報告記載推播服務接受通知；實際 iPhone 顯示或已讀仍未確認。";
+ return {date,today,elapsed,completed,qualified,ready,attempted,sent,rejected,
+  sector:optional(gates,"族群方向未得到驗證"),strategy:optional(gates,"五分鐘策略或當沖資格條件未全數通過"),
+  bars:optional(bars,"bars_missing_internal"),conclusion};
+}
+let generation=0;
+function reset(message){
+ generation++;file.value="";summary.hidden=true;
+ for(const k of fields)put(k,"—");
+ status.textContent=message;
+}
+function render(d){
+ put("date","報告日期："+d.date+(d.date===d.today?"（今日報告，非即時）":"（較早報告，非今日狀態）"));
+ put("completion",(100*d.completed/d.elapsed).toFixed(2)+"%（"+d.completed+"/"+d.elapsed+"）");
+ put("qualified",d.qualified);put("attempted",d.attempted);put("sent",d.sent);
+ put("ready-reject",d.ready+" / "+d.rejected);
+ put("sector",displayCount(d.sector));put("strategy",displayCount(d.strategy));put("bars",displayCount(d.bars));
+ put("conclusion",d.conclusion);summary.hidden=false;status.textContent="已讀取本機聚合報告";
+}
+file.addEventListener("change",async()=>{
+ const chosen=file.files&&file.files.length===1?file.files[0]:null;
+ reset("尚未匯入報告");
+ if(!chosen)return;
+ const token=generation;
+ if(!count(chosen.size)||chosen.size===0||chosen.size>MAX_BYTES||typeof chosen.text!=="function"){
+  status.textContent="檔案過大、空白或裝置無法讀取（上限 256 KB）";return;
+ }
+ status.textContent="本機讀取中…";
+ try{
+  const txt=await chosen.text();
+  if(token!==generation)return;
+  if(typeof txt!=="string"||txt.length>MAX_BYTES)throw Error("size");
+  const data=normalized(JSON.parse(txt));
+  if(token===generation)render(data);
+ }catch(_){if(token===generation)reset("無法確認報告：格式、日期、完整性或統計不符，未顯示診斷。");}
+});
+el("local-diagnostic-clear").addEventListener("click",()=>reset("已清除本機報告"));
+document.addEventListener("visibilitychange",()=>{if(document.hidden)reset("已清除本機報告（離開前景）");});
+window.addEventListener("pagehide",()=>reset("已清除本機報告"));
 })();
 </script></body></html>
 
