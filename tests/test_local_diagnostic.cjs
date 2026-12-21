@@ -16,7 +16,7 @@ function nested(policy,a=metrics(),date="2026-12-21"){
 }
 function harness(){
  const nodes={},docevents={},winevents={},calls=[];
- const ids=["file","status","summary","clear","date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","conclusion"];
+ const ids=["file","status","summary","clear","date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","research","conclusion"];
  for(const id of ids)nodes["local-diagnostic-"+id]={textContent:"",hidden:id==="summary",value:"",files:[],listeners:{},
     addEventListener(k,f){this.listeners[k]=f;}};
  const doc={hidden:false,getElementById:k=>nodes[k],addEventListener(k,f){docevents[k]=f}};
@@ -114,4 +114,27 @@ test("unknown file fields and arbitrary text are never copied to DOM",async()=>{
  for(const k of ["date","completion","conclusion","status","sector","strategy","bars"])
   assert.doesNotMatch(h.v(k).textContent,/PRIVATE_KEY|<img/);
  assert.equal(h.calls.length,0);
+});
+
+function r123(status="NO_AUTHORIZED_PAIRED_FORWARD_DATA"){
+ const r=nested("R12.3/paired-forward-replay-v1");Object.assign(r,{status,promotion_allowed:false,deploy_allowed:false,push_allowed:false,
+ real_paired_evaluated:status!=="NO_AUTHORIZED_PAIRED_FORWARD_DATA",performance_evaluated:status==="PAIRED_DESCRIPTIVE_ONLY",paired_replay:null});
+ if(r.real_paired_evaluated)r.paired_replay={status,real_paired_evaluated:true,performance_evaluated:r.performance_evaluated,promotion_allowed:false};
+ return r;
+}
+test("R12.3 no data correctly shows no backtest",async()=>{
+ const h=harness();await h.load(r123());assert.equal(h.v("summary").hidden,false);
+ assert.equal(h.v("research").textContent,"尚缺配對行情，未回測");assert.equal(h.calls.length,0);
+});
+test("R12.3 descriptive or incomplete outcomes never claim approval",async()=>{
+ const h=harness();await h.load(r123("PAIRED_DESCRIPTIVE_ONLY"));
+ assert.match(h.v("research").textContent,/未核准上線/);
+ await h.load(r123("PAIRED_INPUT_INCOMPLETE_OR_NO_EVENTS"));
+ assert.match(h.v("research").textContent,/未完成比較/);
+});
+test("R12.3 contradicting replay flags or approval fails closed",async()=>{
+ const h=harness();
+ for(const change of [r=>r.promotion_allowed=true,r=>r.performance_evaluated=true,r=>r.paired_replay={},r=>r.status="BLOCKED_INPUT"]){
+  const r=r123();change(r);await h.load(r);h.blocked();assert.equal(h.v("research").textContent,"—");
+ }
 });
