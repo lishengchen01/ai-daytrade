@@ -112,6 +112,18 @@ section{background:var(--panel);border:1px solid #263a51;border-radius:16px;marg
 <div class="guide-row"><span>族群方向未驗證</span><span id="local-diagnostic-sector">—</span></div>
 <div class="guide-row"><span>五分鐘策略／資格未通過</span><span id="local-diagnostic-strategy">—</span></div>
 <div class="guide-row"><span>中間分鐘 K 線缺漏</span><span id="local-diagnostic-bars">—</span></div>
+<details id="local-diagnostic-research-details">
+<summary>族群阻擋細分與獨立策略觀察</summary>
+<div class="guide-row"><span>同業方向不一致或平盤</span><span id="local-diagnostic-sector-mixed">—</span></div>
+<div class="guide-row"><span>無有效產業別或交易所</span><span id="local-diagnostic-sector-meta">—</span></div>
+<div class="guide-row"><span>同業行情未驗證</span><span id="local-diagnostic-sector-quote">—</span></div>
+<small id="local-diagnostic-sector-check"></small>
+<div class="guide-row"><span>獨立行情有效／呼叫</span><span id="local-diagnostic-independent-valid">—</span></div>
+<div class="guide-row"><span>獨立策略分析次數</span><span id="local-diagnostic-independent-paths">—</span></div>
+<div class="guide-row"><span>獨立候選／多空衝突</span><span id="local-diagnostic-independent-candidate">—</span></div>
+<div class="guide-row"><span>命中路徑／策略家族／重疊路徑</span><span id="local-diagnostic-independent-overlap">—</span></div>
+<small>僅供科研觀察：方向不一致不同於資料不足；候選和路徑皆是發生次數，不代表正式合格訊號、不同股票或獲利。分類合計一致不證明每筆事件互斥。</small>
+</details>
 <div class="guide-row"><span>科研驗證</span><span id="local-diagnostic-research">—</span></div>
 <p id="local-diagnostic-conclusion" class="trade-status"></p>
 <small>阻擋與缺漏為發生次數，可重疊，非不同股票數。缺漏不一定是行情服務故障；推播服務接受不等於 iPhone 實際顯示。匯入內容未經伺服器驗證。</small>
@@ -463,7 +475,7 @@ el("system-health").addEventListener("toggle",()=>{if(el("system-health").open)r
 const el=id=>document.getElementById(id);
 const file=el("local-diagnostic-file"), status=el("local-diagnostic-status"), summary=el("local-diagnostic-summary");
 if(!file||!status||!summary)return;
-const fields=["date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","research","conclusion"];
+const fields=["date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","sector-mixed","sector-meta","sector-quote","sector-check","independent-valid","independent-paths","independent-candidate","independent-overlap","research","conclusion"];
 const field=k=>el("local-diagnostic-"+k);
 const put=(k,v)=>{const n=field(k);if(n)n.textContent=String(v);};
 const MAX_BYTES=256*1024;
@@ -485,9 +497,48 @@ function taipeiToday(){
  const d=[p("year"),p("month"),p("day")].join("-");
  if(!validDate(d))throw Error("clock");return d;
 }
+const sectorKeys=["同業漲跌方向不一致或平盤","族群無有效產業別或交易所","同業即時行情未通過驗證"];
+function sectorDetails(gates,available){
+ const parent=optional(gates,"族群方向未得到驗證");
+ const amounts=available?sectorKeys.map(k=>optional(gates,k)):[null,null,null];
+ const complete=parent!==null&&amounts.every(v=>v!==null);
+ const sum=complete?amounts.reduce((a,b)=>a+b,0):null;
+ if(complete&&(!Number.isSafeInteger(sum)||sum!==parent))
+  return {amounts:[null,null,null],note:"分類合計不符或有重疊，暫不據此歸因。"};
+ return {amounts,note:complete?"報告分類合計一致；非逐股重疊驗證。":"分類未完整提供或統計輪次不足；空白不代表零。"};
+}
+const independentKeys={calls:"independent_calls",valid:"independent_valid",invalid:"independent_invalid",unavailable:"independent_unavailable",
+ paths:"independent_path_evaluations",candidates:"independent_candidates",conflicts:"independent_conflicts",
+ hitPaths:"independent_hit_paths",families:"independent_hit_families",overlap:"independent_overlap_paths"};
+const nestedIndependentKeys={calls:"calls",valid:"valid",invalid:"invalid",unavailable:"unavailable",candidates:"candidate_occurrences",
+ conflicts:"conflicts",hitPaths:"hit_paths",families:"hit_families",overlap:"overlap_paths"};
+function independentDetails(root,a,completed){
+ const values={};
+ for(const k of Object.keys(independentKeys)){
+  const rawKey=independentKeys[k];
+  values[k]=a?optional(a.independent,nestedIndependentKeys[k]):
+   root.metrics_known_completed_slots?.[rawKey]===completed?optional(root.metrics,rawKey):null;
+ }
+ // The nested R12 report does not retain the total strategy evaluations directly;
+ // sum only the six complete path counters, if present and reconciled.
+ if(a){
+  const names=["bar_vwap_pullback","opening_range_breakout","range_mean_reversion","relative_volume_breakout","rolling_structure_breakout","trend_pullback_resume"];
+  const p=a.independent?.paths;
+  const ns=names.map(k=>optional(p?.[k],"evaluations"));
+  const sum=ns.every(v=>v!==null)?ns.reduce((x,y)=>x+y,0):null;
+  values.paths=count(sum)?sum:null;
+ }
+ const all=ks=>ks.every(k=>values[k]!==null);
+ const format=ks=>ks.map(k=>displayCount(values[k])).join(" / ");
+ const valid=all(["calls","valid","invalid","unavailable"])&&values.calls===values.valid+values.invalid+values.unavailable
+   ?format(["valid","calls"]):"未完整核對";
+ const overlap=all(["hitPaths","families","overlap"])&&values.hitPaths===values.families+values.overlap
+   ?format(["hitPaths","families","overlap"]):"未完整核對";
+ return {valid,paths:displayCount(values.paths),candidate:format(["candidates","conflicts"]),overlap};
+}
 function normalized(root){
  if(!obj(root)||!own(root,"policy"))throw Error("schema");
- let date,slots,notify,gates,bars,integrity;
+ let date,slots,notify,gates,bars,integrity,a=null;
  let research="未提供前推驗證狀態";
  if(root.policy==="R12/local-aggregate-diagnostics-v1"){
   if(root.status!=="AGGREGATE_DIAGNOSTIC_READY")throw Error("not-ready");
@@ -495,7 +546,7 @@ function normalized(root){
   if(!obj(root.metrics_known_completed_slots)||
      officialKeys.some(k=>!own(root.metrics_known_completed_slots,k)||root.metrics_known_completed_slots[k]!==root.completed_slots))throw Error("partial");
  }else if(root.policy==="R12.1/offline-paired-gates-v1"||root.policy==="R12.2/isolated-research-v1"||root.policy==="R12.3/paired-forward-replay-v1"){
-  const a=root.policy==="R12.1/offline-paired-gates-v1"?root.aggregate:root.r12_audit;
+  a=root.policy==="R12.1/offline-paired-gates-v1"?root.aggregate:root.r12_audit;
   if(!obj(a))throw Error("not-ready");
   if(root.policy==="R12.3/paired-forward-replay-v1"){
    if(root.promotion_allowed!==false||root.deploy_allowed!==false||root.push_allowed!==false)throw Error("research-policy");
@@ -534,7 +585,8 @@ function normalized(root){
  else conclusion="報告記載推播服務接受通知；實際 iPhone 顯示或已讀仍未確認。";
  return {date,today,elapsed,completed,qualified,ready,attempted,sent,rejected,
   sector:optional(gates,"族群方向未得到驗證"),strategy:optional(gates,"五分鐘策略或當沖資格條件未全數通過"),
-  bars:optional(bars,"bars_missing_internal"),research,conclusion};
+  bars:optional(bars,"bars_missing_internal"),sectorDetails:sectorDetails(gates,a!==null||root.gate_count_rounds===completed),
+  independentDetails:independentDetails(root,a,completed),research,conclusion};
 }
 let generation=0;
 function reset(message){
@@ -548,6 +600,10 @@ function render(d){
  put("qualified",d.qualified);put("attempted",d.attempted);put("sent",d.sent);
  put("ready-reject",d.ready+" / "+d.rejected);
  put("sector",displayCount(d.sector));put("strategy",displayCount(d.strategy));put("bars",displayCount(d.bars));
+ const [mixed,meta,quote]=d.sectorDetails.amounts;
+ put("sector-mixed",displayCount(mixed));put("sector-meta",displayCount(meta));put("sector-quote",displayCount(quote));put("sector-check",d.sectorDetails.note);
+ put("independent-valid",d.independentDetails.valid);put("independent-paths",d.independentDetails.paths);
+ put("independent-candidate",d.independentDetails.candidate);put("independent-overlap",d.independentDetails.overlap);
  put("research",d.research);put("conclusion",d.conclusion);summary.hidden=false;status.textContent="已讀取本機聚合報告";
 }
 file.addEventListener("change",async()=>{
