@@ -14,14 +14,14 @@ function nested(policy,a=metrics(),date="2026-12-21"){
             bar_quality_occurrences:{bars_missing_internal:3}};
  return {policy,[policy==="R12.1/offline-paired-gates-v1"?"aggregate":"r12_audit"]:v};
 }
-function harness(){
+function harness(now="2026-12-21T08:00:00Z"){
  const nodes={},docevents={},winevents={},calls=[];
- const ids=["file","status","summary","clear","date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","research","conclusion"];
+ const ids=["file","status","summary","clear","date","completion","qualified","attempted","sent","ready-reject","sector","strategy","bars","sector-mixed","sector-meta","sector-quote","sector-check","independent-valid","independent-paths","independent-candidate","independent-overlap","research","conclusion"];
  for(const id of ids)nodes["local-diagnostic-"+id]={textContent:"",hidden:id==="summary",value:"",files:[],listeners:{},
     addEventListener(k,f){this.listeners[k]=f;}};
  const doc={hidden:false,getElementById:k=>nodes[k],addEventListener(k,f){docevents[k]=f}};
  const win={addEventListener(k,f){winevents[k]=f}};
- class FixedDate extends Date{constructor(...a){super(...(a.length?a:["2026-12-21T08:00:00Z"]));}static now(){return Date.parse("2026-12-21T08:00:00Z");}}
+ class FixedDate extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return Date.parse(now);}}
  const no=(...a)=>{calls.push(a);throw Error("unexpected operation")};
  vm.runInNewContext(code,{document:doc,window:win,Date:FixedDate,Intl,fetch:no,XMLHttpRequest:no,
     Notification:{requestPermission:no},navigator:{sendBeacon:no,serviceWorker:{getRegistration:no}},
@@ -137,4 +137,61 @@ test("R12.3 contradicting replay flags or approval fails closed",async()=>{
  for(const change of [r=>r.promotion_allowed=true,r=>r.performance_evaluated=true,r=>r.paired_replay={},r=>r.status="BLOCKED_INPUT"]){
   const r=r123();change(r);await h.load(r);h.blocked();assert.equal(h.v("research").textContent,"—");
  }
+});
+
+function detailed(){
+ const r=raw();r.gate_count_rounds=r.completed_slots;
+ r.gate_counts={...gates,"同業漲跌方向不一致或平盤":6,"族群無有效產業別或交易所":4,"同業即時行情未通過驗證":2};
+ Object.assign(r.metrics,{independent_calls:20,independent_valid:18,independent_invalid:1,independent_unavailable:1,
+ independent_path_evaluations:65,independent_candidates:7,independent_conflicts:2,
+ independent_hit_paths:9,independent_hit_families:6,independent_overlap_paths:3});
+ for(const k of Object.keys(r.metrics)) r.metrics_known_completed_slots[k]=r.completed_slots;
+ return r;
+}
+test("sector detail separates direction, metadata and quote observations",async()=>{
+ const h=harness();await h.load(detailed());
+ assert.equal(h.v("sector-mixed").textContent,"6");assert.equal(h.v("sector-meta").textContent,"4");
+ assert.equal(h.v("sector-quote").textContent,"2");assert.match(h.v("sector-check").textContent,/合計一致.*非逐股/);
+ assert.match(html,/id="local-diagnostic-research-details"/);assert.equal(h.calls.length,0);
+});
+test("complete independent counters reconcile without implying trade or return",async()=>{
+ const h=harness();await h.load(detailed());
+ assert.equal(h.v("independent-valid").textContent,"18 / 20");
+ assert.equal(h.v("independent-paths").textContent,"65");
+ assert.equal(h.v("independent-candidate").textContent,"7 / 2");
+ assert.equal(h.v("independent-overlap").textContent,"9 / 6 / 3");
+ assert.equal(h.v("qualified").textContent,"0");assert.equal(h.calls.length,0);
+});
+test("unknown sector categories remain unknown, not zero",async()=>{
+ const h=harness(),r=detailed();delete r.gate_counts["族群無有效產業別或交易所"];
+ await h.load(r);assert.equal(h.v("sector-meta").textContent,"未提供");assert.match(h.v("sector-check").textContent,/未完整/);
+ r.gate_count_rounds=7;await h.load(r);assert.equal(h.v("sector-mixed").textContent,"未提供");assert.equal(h.v("sector-quote").textContent,"未提供");
+});
+test("contradictory category subtotal is not used to attribute cause",async()=>{
+ const h=harness(),r=detailed();r.gate_counts["同業漲跌方向不一致或平盤"]=9;
+ await h.load(r);assert.equal(h.v("sector-mixed").textContent,"未提供");
+ assert.match(h.v("sector-check").textContent,/合計不符/);assert.equal(h.v("sector").textContent,"12");
+});
+test("incomplete or inconsistent independent accounting not treated as valid",async()=>{
+ const h=harness(),r=detailed();r.metrics.independent_valid=19;r.metrics.independent_overlap_paths=1;
+ r.metrics_known_completed_slots.independent_candidates=7;
+ await h.load(r);assert.equal(h.v("independent-valid").textContent,"未完整核對");
+ assert.equal(h.v("independent-overlap").textContent,"未完整核對");assert.equal(h.v("independent-candidate").textContent,"未提供 / 2");
+ assert.equal(h.v("summary").hidden,false);
+});
+test("nested audit uses six available path counts, no partial total",async()=>{
+ const h=harness(),r=r123();const names=["bar_vwap_pullback","opening_range_breakout","range_mean_reversion","relative_volume_breakout","rolling_structure_breakout","trend_pullback_resume"];
+ r.r12_audit.gate_occurrences=detailed().gate_counts;
+ r.r12_audit.independent={calls:8,valid:7,invalid:1,unavailable:0,candidate_occurrences:2,conflicts:0,hit_paths:4,hit_families:3,overlap_paths:1,
+ paths:Object.fromEntries(names.map(k=>[k,{evaluations:4}]))};
+ await h.load(r);assert.equal(h.v("sector-mixed").textContent,"6");
+ assert.equal(h.v("independent-paths").textContent,"24");assert.equal(h.v("independent-valid").textContent,"7 / 8");
+ assert.equal(h.v("independent-overlap").textContent,"4 / 3 / 1");
+ delete r.r12_audit.independent.paths[names[0]];await h.load(r);assert.equal(h.v("independent-paths").textContent,"未提供");
+});
+test("clear and pagehide remove additional private counters",async()=>{
+ const h=harness();await h.load(detailed());h.winevents.pagehide();
+ for(const k of ["sector-mixed","sector-meta","sector-quote","sector-check","independent-valid","independent-paths","independent-candidate","independent-overlap"])
+  assert.equal(h.v(k).textContent,"—");
+ assert.equal(h.calls.length,0);
 });
