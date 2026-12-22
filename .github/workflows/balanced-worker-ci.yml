@@ -6,6 +6,7 @@ on:
       - 'index.html'
       - 'tests/test_etf_history.cjs'
       - 'tests/test_balanced_worker.cjs'
+      - 'tests/test_local_diagnostic.cjs'
       - '.github/workflows/balanced-worker-ci.yml'
       - '.github/workflows/deploy-ui.yml'
 permissions:
@@ -18,7 +19,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tests/test_balanced_worker.cjs tests/test_etf_history.cjs
-      - run: grep -q 'daytrade-v10815' sw.js && grep -q 'daytrade-v10815' .github/workflows/deploy-ui.yml
+      - run: node --test tests/test_balanced_worker.cjs tests/test_etf_history.cjs tests/test_local_diagnostic.cjs
+      - run: grep -q 'daytrade-v10816' sw.js && grep -q 'daytrade-v10816' .github/workflows/deploy-ui.yml
 
 
